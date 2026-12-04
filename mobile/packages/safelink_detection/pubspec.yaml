@@ -1,0 +1,13 @@
+name: safelink_detection
+description: >-
+  Offline phishing detection engine for SafeLink PH. Pure Dart, no Flutter
+  dependency, no network access. Runs in milliseconds on device.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dev_dependencies:
+  test: ^1.25.0
+  lints: ^4.0.0

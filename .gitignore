@@ -1,0 +1,63 @@
+# ---- secrets ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# ---- flutter / dart ----
+mobile/.dart_tool/
+mobile/.packages
+mobile/build/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/ios/Pods/
+mobile/ios/.symlinks/
+mobile/ios/Flutter/Generated.xcconfig
+mobile/ios/Flutter/flutter_export_environment.sh
+mobile/ios/Flutter/ephemeral/
+mobile/ios/Runner/GeneratedPluginRegistrant.*
+mobile/android/.gradle/
+mobile/android/.kotlin/
+mobile/android/app/.cxx/
+mobile/android/local.properties
+mobile/android/key.properties
+mobile/packages/*/build/
+*.jks
+*.keystore
+*.apk
+*.aab
+
+# ---- logs ----
+*.log
+
+# ---- editors / os ----
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# ---- local toolchains ----
+.tools/
+
+# ---- agent tooling ----
+.perch/
+
+# ---- docker ----
+pgdata/
+redisdata/

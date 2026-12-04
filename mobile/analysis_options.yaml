@@ -1,0 +1,24 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    invalid_annotation_target: ignore
+    # Flutter 3.50 moved Material into `package:material_ui`. That migration is
+    # mechanical but broad; until it is done, keep analyse focused on real
+    # errors and warnings instead of 14 identical import deprecations.
+    deprecated_member_use: ignore
+  exclude:
+    - "**/*.g.dart"
+    - "packages/**"
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+
+linter:
+  rules:
+    - always_declare_return_types
+    - avoid_print
+    - prefer_const_constructors
+    - prefer_final_locals
+    - unawaited_futures

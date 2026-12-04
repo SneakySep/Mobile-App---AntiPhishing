@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+smoke.db
+*.db
+.env
+.git/
+node_modules/
+mobile/build/
+mobile/.dart_tool/
+.idea/
+.vscode/

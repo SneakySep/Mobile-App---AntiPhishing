@@ -1,0 +1,120 @@
+{
+  "_comment": "Manual test URLs for exercising the SafeLink PH UI. Loaded by the in-app test-URL picker. Every entry's expected verdict is pinned by the Dart corpus in mobile/packages/safelink_detection/tool/parity_check.dart and by backend/tests/test_scoring.py, so a change in either engine shows up here.",
+  "version": "1.0.0",
+  "groups": [
+    {
+      "id": "clean",
+      "label": "Clean links (expect SAFE)",
+      "urls": [
+        {
+          "url": "https://www.youtube.com/watch?v=m8Our96BbVY&list=WL&index=1",
+          "label": "YouTube watch URL",
+          "note": "Multi-param query (v, list, index). Verifies long query strings do not accumulate into a false positive.",
+          "expected": "SAFE"
+        },
+        {
+          "url": "https://gcash.com/login",
+          "label": "Official GCash",
+          "note": "Allowlisted institution.",
+          "expected": "SAFE"
+        },
+        {
+          "url": "https://www.bdo.com.ph/online-banking",
+          "label": "Official BDO",
+          "note": "Allowlisted institution.",
+          "expected": "SAFE"
+        },
+        {
+          "url": "https://someblog.wordpress.com/post",
+          "label": "Clean unknown blog",
+          "note": "Unknown domain, no signals.",
+          "expected": "SAFE"
+        }
+      ]
+    },
+    {
+      "id": "escalation",
+      "label": "Escalation cases (local SAFE, cloud asked)",
+      "urls": [
+        {
+          "url": "https://bit.ly/3xYzAbC",
+          "label": "Shortener",
+          "note": "Locally SAFE but must escalate: the engine cannot see through a shortener.",
+          "expected": "SAFE"
+        }
+      ]
+    },
+    {
+      "id": "dangerous",
+      "label": "Dangerous links (expect DANGEROUS)",
+      "urls": [
+        {
+          "url": "https://gcash-verify.xyz/login",
+          "label": "GCash squat",
+          "note": "Brand impersonation.",
+          "expected": "DANGEROUS"
+        },
+        {
+          "url": "https://bdo.com.ph.secure-verify.click/",
+          "label": "Brand in subdomain",
+          "note": "Allowlist bypass attempt.",
+          "expected": "DANGEROUS"
+        },
+        {
+          "url": "https://xn--gcsh-9qa.com/login",
+          "label": "Punycode homoglyph",
+          "note": "Punycode encoding.",
+          "expected": "DANGEROUS"
+        },
+        {
+          "url": "https://jnt-redelivery.top/pay",
+          "label": "J&T redelivery scam",
+          "note": "Parcel redelivery pattern.",
+          "expected": "DANGEROUS"
+        }
+      ]
+    },
+    {
+      "id": "suspicious",
+      "label": "Suspicious links (expect SUSPICIOUS)",
+      "urls": [
+        {
+          "url": "https://gcash.com@evil-host.top/login",
+          "label": "@ redirect",
+          "note": "Userinfo trick. Unknown host, so escalate rather than condemn.",
+          "expected": "SUSPICIOUS"
+        },
+        {
+          "url": "http://203.177.42.10/login",
+          "label": "Raw IP host",
+          "note": "No domain name at all.",
+          "expected": "SUSPICIOUS"
+        }
+      ]
+    },
+    {
+      "id": "messages",
+      "label": "Full messages (paste box, Taglish)",
+      "urls": [
+        {
+          "url": "Na-suspend po ang GCash account ninyo. Mag-verify dito: https://gcash-verify.xyz/login",
+          "label": "Taglish GCash suspension",
+          "note": "Urgency context plus a squatted domain. Paste into the message box, not the URL field.",
+          "expected": "DANGEROUS"
+        },
+        {
+          "url": "Your BDO account was credited. Log in at https://www.bdo.com.ph/online-banking",
+          "label": "Legit bank notice",
+          "note": "Allowlisted link with no urgency. Must stay SAFE.",
+          "expected": "SAFE"
+        },
+        {
+          "url": "Kumain ka na ba?",
+          "label": "Message with no link",
+          "note": "No URL, so no verdict and no history entry.",
+          "expected": "SAFE"
+        }
+      ]
+    }
+  ]
+}

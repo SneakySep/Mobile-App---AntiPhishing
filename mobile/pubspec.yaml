@@ -1,0 +1,62 @@
+name: safelink_ph
+description: >-
+  SafeLink PH — privacy-first detection of smishing and quishing links for
+  Philippine mobile users. Links are scored on device; only the URL ever leaves
+  the phone.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+  flutter: ">=3.16.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Material/Widgets localizations for the app's locales (en, fil).
+  flutter_localizations:
+    sdk: flutter
+
+  # Local detection engine (pure Dart, no Flutter dependency).
+  safelink_detection:
+    path: packages/safelink_detection
+
+  # State management.
+  flutter_riverpod: ^2.5.1
+
+  # QR scanning.
+  mobile_scanner: ^5.2.3
+
+  # HTTP for cloud escalation.
+  http: ^1.2.2
+
+  # Local history persistence (SQLite on device).
+  sqflite: ^2.3.3
+  path: ^1.9.0
+
+  # Icons and formatting. Pinned by flutter_localizations.
+  intl: ^0.20.3
+
+  # Clipboard, share sheet, URL launching.
+  url_launcher: ^6.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+
+  # Bundled, not fetched at runtime: this is an offline privacy app, and a
+  # runtime font download would leak a request per launch.
+  fonts:
+    - family: AtkinsonHyperlegible
+      fonts:
+        - asset: assets/fonts/AtkinsonHyperlegible-Regular.ttf
+        - asset: assets/fonts/AtkinsonHyperlegible-Bold.ttf
+          weight: 700
+
+  assets:
+    - assets/test_urls.json

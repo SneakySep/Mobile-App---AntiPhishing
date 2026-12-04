@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Cloud escalation for deep analysis. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- QR scanning. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- The warning notification. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!--
+      Notification access is granted by the user in system settings, not at
+      install time. Declared here so the service can be bound.
+
+      Deliberately NOT requested: READ_SMS, READ_CONTACTS, ACCESS_FINE_LOCATION,
+      BIND_ACCESSIBILITY_SERVICE. None are needed, and each would be a privacy
+      cost with no security benefit.
+    -->
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
+    <application
+        android:label="SafeLink PH"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!--
+              Link interception. When the user sets SafeLink PH as the handler
+              for http/https, tapping a link opens this activity instead of the
+              browser, so the URL can be scored first.
+
+              We deliberately do NOT declare android:autoVerify or a specific
+              host: this is a user-chosen default handler, not a verified app
+              link, and claiming hosts we do not own would be wrong.
+            -->
+            <intent-filter android:priority="10">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+
+            <!-- Share sheet intake: share a message into SafeLink to check it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          Notification listener. Requires BIND_NOTIFICATION_LISTENER_SERVICE and
+          the user enabling access in Settings → Notification access.
+        -->
+        <service
+            android:name=".SafeLinkNotificationService"
+            android:exported="false"
+            android:label="SafeLink PH link shield"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+
+    <!--
+      Required on Android 11+ to resolve the browser when the user chooses to
+      open a link after a scan.
+    -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+</manifest>

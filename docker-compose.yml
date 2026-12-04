@@ -1,0 +1,66 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: safelink-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://safelink:${POSTGRES_PASSWORD:-safelink_dev_pw}@db:5432/safelink
+      REDIS_URL: redis://cache:6379/0
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    command: >
+      sh -c "alembic upgrade head &&
+             python -m app.seed.load &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers"
+    networks: [safelink]
+    security_opt:
+      - no-new-privileges:true
+
+  db:
+    image: postgres:16-alpine
+    container_name: safelink-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: safelink
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-safelink_dev_pw}
+      POSTGRES_DB: safelink
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U safelink -d safelink"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [safelink]
+
+  cache:
+    image: redis:7-alpine
+    container_name: safelink-cache
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [safelink]
+
+volumes:
+  pgdata:
+  redisdata:
+
+networks:
+  safelink:
+    driver: bridge
