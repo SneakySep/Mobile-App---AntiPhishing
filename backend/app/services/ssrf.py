@@ -20,6 +20,7 @@ import socket
 import dns.asyncresolver
 import dns.exception
 import dns.resolver
+import httpcore
 
 from app.core.errors import BlockedTargetError, UnresolvableHostError
 from app.core.logging import get_logger
@@ -172,3 +173,64 @@ async def resolve_and_validate(host: str, *, timeout: float = 3.0) -> str:
     """Return a single validated IP to connect to."""
     addresses = await resolve_host(host, timeout=timeout)
     return addresses[0]
+
+
+class PinnedNetworkBackend(httpcore.AsyncNetworkBackend):
+    """An httpcore network backend that connects to a pre-validated IP.
+
+    This closes the DNS-rebinding window described in the module docstring.
+    httpcore normally resolves the hostname again at connect time, so an
+    attacker who controls the DNS answer can return a public IP for our
+    validation lookup and an internal IP for the connect that follows. By
+    registering the validated IP for a host, every socket for that host is
+    opened against the address we actually checked.
+
+    The TLS layer is unaffected: httpcore still uses the request's hostname for
+    the SNI and certificate check, so pinning the socket does not weaken TLS.
+    """
+
+    def __init__(self) -> None:
+        self._inner = httpcore.AnyIOBackend()
+        self._pins: dict[str, str] = {}
+
+    def pin(self, host: str, ip: str) -> None:
+        """Force connections for ``host`` to go to ``ip``."""
+        self._pins[host.lower()] = ip
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: object | None = None,
+    ) -> httpcore.AsyncNetworkStream:
+        target = self._pins.get(host.lower(), host)
+        return await self._inner.connect_tcp(
+            target,
+            port,
+            timeout=timeout,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+
+    async def connect_unix_socket(
+        self,
+        path: str,
+        timeout: float | None = None,
+        socket_options: object | None = None,
+    ) -> httpcore.AsyncNetworkStream:
+        return await self._inner.connect_unix_socket(
+            path, timeout=timeout, socket_options=socket_options
+        )
+
+    async def sleep(self, seconds: float) -> None:
+        await self._inner.sleep(seconds)
+
+
+__all__ = [
+    "PinnedNetworkBackend",
+    "resolve_and_validate",
+    "resolve_host",
+    "validate_hostname",
+]

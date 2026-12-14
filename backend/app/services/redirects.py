@@ -17,13 +17,12 @@ Defences applied on **every hop**, not just the first:
   5. Bodies are never downloaded: we stream and close, reading headers only.
   6. Hop count and total wall-clock are both capped.
 
-Residual risk: a DNS-rebinding attacker can return a public IP for our lookup and
-a private IP for the connection, inside the check-to-connect window. Closing that
-completely requires pinning the socket to the validated address at connect time
-(an httpcore `AsyncNetworkBackend` override). That is tracked in
-docs/ARCHITECTURE.md as the next hardening step; the window here is small, and
-the only data an attacker gains from a rebound request is the redirect header
-they already control.
+Residual risk: a DNS-rebinding attacker could return a public IP for our lookup
+and a private IP for the connection, inside the check-to-connect window. That
+window is now closed at the socket layer: `PinnedNetworkBackend` (in
+`app.services.ssrf`) forces every connection for a host to the exact IP we
+validated, so httpcore never re-resolves the hostname. See
+docs/ARCHITECTURE.md.
 """
 
 from __future__ import annotations
@@ -38,7 +37,11 @@ import httpx
 from app.core.config import settings
 from app.core.errors import BlockedTargetError, UnresolvableHostError, UpstreamError
 from app.core.logging import get_logger
-from app.services.ssrf import resolve_host, validate_hostname
+from app.services.ssrf import (
+    PinnedNetworkBackend,
+    resolve_and_validate,
+    validate_hostname,
+)
 from app.services.url_utils import ParsedURL, normalize_url
 
 log = get_logger(__name__)
@@ -80,24 +83,36 @@ class ExpansionResult:
         return self.final_url != self.start_url
 
 
-def _client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(
-        follow_redirects=False,
-        timeout=httpx.Timeout(settings.redirect_timeout_seconds),
-        headers=_HEADERS,
+def _client(backend: PinnedNetworkBackend) -> httpx.AsyncClient:
+    transport = httpx.AsyncHTTPTransport(
+        trust_env=False,  # ignore HTTP_PROXY etc: they bypass our validation
         limits=httpx.Limits(
             max_connections=4,
             max_keepalive_connections=0,  # no reuse across hops (see module doc)
         ),
-        trust_env=False,  # ignore HTTP_PROXY etc: they bypass our validation
+    )
+    # Pin the socket layer to the validated IP. Without this, httpcore resolves
+    # the hostname again when it opens the connection, which is the rebinding
+    # window (see app.services.ssrf.PinnedNetworkBackend). The pool attribute is
+    # private but is the only seam httpcore exposes for this; it is covered by a
+    # test that asserts the backend is attached.
+    transport._pool._network_backend = backend
+    return httpx.AsyncClient(
+        transport=transport,
+        follow_redirects=False,
+        timeout=httpx.Timeout(settings.redirect_timeout_seconds),
+        headers=_HEADERS,
     )
 
 
-async def _validate_hop_target(url: str) -> ParsedURL:
+async def _validate_hop_target(url: str) -> tuple[ParsedURL, str]:
+    """Normalize and SSRF-validate one hop, returning the URL and its IP."""
     parsed = normalize_url(url)
     validate_hostname(parsed.host)
-    await resolve_host(parsed.host, timeout=min(3.0, settings.redirect_timeout_seconds))
-    return parsed
+    ip = await resolve_and_validate(
+        parsed.host, timeout=min(3.0, settings.redirect_timeout_seconds)
+    )
+    return parsed, ip
 
 
 async def expand_redirects(start_url: str) -> ExpansionResult:
@@ -108,13 +123,16 @@ async def expand_redirects(start_url: str) -> ExpansionResult:
     is an SSRF attempt, because that is worth surfacing distinctly.
     """
     started = time.perf_counter()
-    current = await _validate_hop_target(start_url)
+    current, ip = await _validate_hop_target(start_url)
+    backend = PinnedNetworkBackend()
     hops: list[RedirectHop] = []
     truncated = False
     reached = False
 
-    async with _client() as client:
+    async with _client(backend) as client:
         for hop_index in range(settings.redirect_max_hops + 1):
+            # Pin this hop's host to the IP we just validated, then request.
+            backend.pin(current.host, ip)
             try:
                 response = await client.get(current.normalized)
             except httpx.TimeoutException:
@@ -146,7 +164,7 @@ async def expand_redirects(start_url: str) -> ExpansionResult:
 
             next_url = urljoin(current.normalized, location.strip())
             try:
-                current = await _validate_hop_target(next_url)
+                current, ip = await _validate_hop_target(next_url)
             except BlockedTargetError:
                 # A redirect into private space is an attack, not a dead link.
                 hops.append(
@@ -210,16 +228,11 @@ async def expand_many(urls: list[str], *, concurrency: int = 4) -> list[Expansio
     return list(await asyncio.gather(*(_one(u) for u in urls)))
 
 
-def registrable_domain_of(url: str) -> str:
-    return normalize_url(url).registrable_domain
-
-
 __all__ = [
     "ExpansionResult",
     "RedirectHop",
     "UpstreamError",
     "expand_many",
     "expand_redirects",
-    "registrable_domain_of",
     "urlsplit",
 ]

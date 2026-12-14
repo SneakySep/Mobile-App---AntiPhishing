@@ -17,7 +17,7 @@
 │  │  shortener OR score ≥ 25 OR unknown domain → cloud       │      │
 │  └────────────────────────┬─────────────────────────────────┘      │
 └───────────────────────────┼────────────────────────────────────────┘
-                            │  ONLY the normalized URL string
+                            │  normalized URL + short on-device signals
                             ▼
 ┌────────────────────────────────────────────────────────────────────┐
 │  FastAPI                                                           │
@@ -134,12 +134,12 @@ Connections use `max_keepalive_connections=0` so a validated address cannot be
 swapped on a pooled socket, and `trust_env=False` so `HTTP_PROXY` cannot route
 around the check. Bodies are never downloaded.
 
-**Known residual risk:** a DNS-rebinding attacker can answer with a public IP for
-our lookup and a private IP for the connect, inside the check-to-connect window.
-Closing it fully requires pinning the socket to the validated IP via an httpcore
-`AsyncNetworkBackend` override. Tracked as the next hardening item. The exposure
-is limited: the only data an attacker gains from a rebound request is the
-redirect header they already control.
+The check-to-connect DNS-rebinding window is closed at the socket layer:
+`PinnedNetworkBackend` (`ssrf.py`) is installed as httpcore's network backend, so
+every connection for a hop is opened against the exact IP that was validated —
+httpcore never re-resolves the hostname. The TLS SNI and certificate check still
+use the real hostname, so pinning the socket does not weaken TLS. A test asserts
+the backend is attached to the transport used for redirect expansion.
 
 ## Data model
 

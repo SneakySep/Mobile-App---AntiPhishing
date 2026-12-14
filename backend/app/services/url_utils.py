@@ -182,8 +182,9 @@ def normalize_url(raw: str) -> ParsedURL:
 def extract_urls(text: str) -> list[str]:
     """Extract candidate URLs from a blob of text.
 
-    Used only for the `/api/v1/extract` helper and tests. The mobile client does
-    its own extraction on-device and never sends the surrounding text.
+    Used by the offline extraction tests. The mobile client does its own
+    extraction on-device and never sends the surrounding text, so this is not
+    an API surface.
     """
     pattern = re.compile(
         r"""(?xi)

@@ -77,3 +77,66 @@ class TestSSRFErrorType:
         # The scanner catches app.core.errors.BlockedTargetError; make sure the
         # ssrf module raises that same class, not a lookalike.
         assert SsrfBlockedTargetError is BlockedTargetError
+
+
+class TestPinnedNetworkBackend:
+    """The socket-pinning backend that closes the DNS-rebinding window."""
+
+    @staticmethod
+    def _recorder(seen: dict):
+        class _Recorder:
+            async def connect_tcp(
+                self, host, port, timeout=None, local_address=None, socket_options=None
+            ):
+                seen["host"] = host
+                seen["port"] = port
+                return object()
+
+            async def connect_unix_socket(self, path, timeout=None, socket_options=None):
+                return object()
+
+            async def sleep(self, seconds):
+                return None
+
+        return _Recorder()
+
+    @pytest.mark.asyncio
+    async def test_pinned_host_connects_to_validated_ip(self):
+        from app.services.ssrf import PinnedNetworkBackend
+
+        seen: dict = {}
+        backend = PinnedNetworkBackend()
+        backend._inner = self._recorder(seen)
+        backend.pin("Evil.XYZ", "203.0.113.9")  # case-insensitive
+
+        await backend.connect_tcp("evil.xyz", 443)
+
+        assert seen["host"] == "203.0.113.9"
+        assert seen["port"] == 443
+
+    @pytest.mark.asyncio
+    async def test_unpinned_host_passes_through(self):
+        from app.services.ssrf import PinnedNetworkBackend
+
+        seen: dict = {}
+        backend = PinnedNetworkBackend()
+        backend._inner = self._recorder(seen)
+
+        await backend.connect_tcp("example.com", 443)
+
+        assert seen["host"] == "example.com"
+
+
+class TestRedirectClientIsPinned:
+    @pytest.mark.asyncio
+    async def test_redirect_transport_uses_pinned_backend(self):
+        from app.services.redirects import _client
+        from app.services.ssrf import PinnedNetworkBackend
+
+        backend = PinnedNetworkBackend()
+        client = _client(backend)
+        try:
+            pool = client._transport._pool  # type: ignore[attr-defined]
+            assert pool._network_backend is backend
+        finally:
+            await client.aclose()
