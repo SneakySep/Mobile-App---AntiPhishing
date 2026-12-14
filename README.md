@@ -282,6 +282,12 @@ case, edit the JSON and run both suites.
 
 See `docs/PRIVACY.md` for the full data-flow table.
 
+## Contributing
+
+Contributions are welcome; see [`CONTRIBUTING.md`](CONTRIBUTING.md) for the
+development setup and the checks to run before opening a pull request. This
+project follows the [Contributor Covenant](CODE_OF_CONDUCT.md) code of conduct.
+
 ## Security
 
 Please report vulnerabilities privately; see [`SECURITY.md`](SECURITY.md). Do
