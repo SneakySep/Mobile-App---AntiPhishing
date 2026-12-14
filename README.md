@@ -8,15 +8,16 @@ Privacy-first phishing / smishing / quishing detection for Philippine mobile use
 > **Project status:** The Android debug build has been installed and run on a
 > physical phone. The notification listener is verified, but the end-to-end SMS
 > warning still needs a test message that contains a URL. The iOS host project is
-> incomplete, release builds currently use debug signing, and detection is
+> incomplete, release builds fall back to debug signing until a keystore is
+> supplied, and detection is
 > heuristic: false positives and false negatives are possible.
 
 > **Independent project.** Not affiliated with GCash, Maya, the NTC, or any bank
 > or telco. Brand names are used only to detect impersonation.
 
-SafeLink PH inspects links **on the device first** and only ever transmits the
-normalized URL string to the cloud. Message bodies, OTPs, account numbers and
-sender names never leave the phone.
+SafeLink PH inspects links **on the device first** and only transmits the
+normalized URL, plus a few short on-device signals, to the cloud. Message
+bodies, OTPs, account numbers and sender names never leave the phone.
 
 ```
 ┌──────────────────────────────┐        ┌──────────────────────────────┐
@@ -116,7 +117,7 @@ pytest -q
 | 1 | Monorepo, docker-compose, FastAPI, SSRF-safe unshortener, threat-intel fusion, Postgres models, tests | **done** |
 | 2 | Dart offline detection engine (allowlist, typosquat, lexical, Taglish urgency) + test suite | **done** |
 | 3 | Flutter UI + Android Kotlin bridge | **debug build installed and run on a physical phone; notification listener verified; SMS end-to-end warning pending a URL-bearing message** |
-| 3b | iOS Share/Message-Filter extensions | **Swift sources present; the Xcode host project (`Runner.xcodeproj` + AppDelegate) is not included, so iOS does not build yet** |
+| 3b | iOS Share/Message-Filter extensions | **Swift sources and host `AppDelegate` with the App Group bridge are present; the Xcode project (`Runner.xcodeproj`) is not, so iOS does not build yet** |
 
 ## Phase 2: the offline engine
 
@@ -159,8 +160,9 @@ client and history store faked. The Android debug build has been installed and
 run on a physical phone; the notification listener is verified, but the
 end-to-end SMS warning still needs a test message that contains a URL.
 
-Release builds currently use the debug signing config. Configure a real keystore
-before distributing an APK.
+Release builds fall back to the debug signing config until you supply a keystore
+in `mobile/android/key.properties` (copy `key.properties.example`); a
+debug-signed APK must not be distributed.
 
 The Android bridge is wired end-to-end: one `NativeBridge`
 (`lib/platform/native_bridge.dart`) is constructed at app startup, so the
@@ -168,10 +170,10 @@ notification service can reach the Dart engine, and link interception drains
 through the dashboard. When the Dart handler is unavailable the Kotlin service
 falls back to its own lexical triage rather than dropping the warning.
 
-iOS is **not buildable from this repository**: the Swift extension sources are
-here, but the Xcode host project and `AppDelegate` are not. The Share Extension
-also expects an App Group bridge (`ph.safelink.app/shared`) that has no native
-implementation in this tree.
+iOS is **not buildable from this repository**: the Swift sources — including the
+host `AppDelegate` and the App Group bridge (`ph.safelink.app/shared`) — are
+present, but the Xcode project (`Runner.xcodeproj`) and its target wiring are not.
+See [`mobile/ios/README.md`](mobile/ios/README.md) for what remains.
 
 For production, `REPORT_FINGERPRINT_SALT` must be set to a unique value — the
 backend refuses to boot in production with the development default.
@@ -268,8 +270,10 @@ case, edit the JSON and run both suites.
 
 ## Privacy guarantees
 
-1. **URL-only transmission.** The client strips everything but the normalized URL
-   before calling `/api/v1/scan`. The backend schema has no field for message text.
+1. **Only the link, plus short signals.** The client sends the normalized URL,
+   the urgency phrase fragments it found on device (short strings such as
+   `na-suspend`, never the message body), and optionally its own verdict. The
+   backend schema has no field for message text.
 2. **No PII in logs.** `scan_logs` stores a SHA-256 of the URL, the registrable
    domain, the verdict and signal codes — never the full URL, never the sender.
 3. **SSRF hardened.** Every redirect hop is resolved and checked against private,
