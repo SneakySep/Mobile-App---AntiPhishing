@@ -1,0 +1,13 @@
+# Copy this file to key.properties and fill in real values.
+#
+# key.properties is git-ignored and must never be committed. Generate the
+# keystore once (run from mobile/android/, so the path below matches):
+#
+#   keytool -genkey -v -keystore keystore/upload-keystore.jks \
+#     -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+#
+# storeFile is resolved relative to mobile/android/ (see app/build.gradle.kts).
+storePassword=changeme
+keyPassword=changeme
+keyAlias=upload
+storeFile=keystore/upload-keystore.jks
