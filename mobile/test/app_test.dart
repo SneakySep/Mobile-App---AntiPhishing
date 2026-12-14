@@ -50,7 +50,7 @@ void main() {
 
       // The promise must be visible, not buried in settings.
       expect(
-        find.textContaining('never leaves this phone'),
+        find.textContaining('never leave this phone'),
         findsOneWidget,
       );
     });
@@ -73,7 +73,12 @@ void main() {
       final store = InMemoryHistoryStore();
       await tester.pumpWidget(wrap(
         const DashboardScreen(),
-        overrides: [historyStoreProvider.overrideWithValue(store)],
+        overrides: [
+          historyStoreProvider.overrideWithValue(store),
+          // The message is DANGEROUS, so the controller will try to escalate.
+          // Keep the suite hermetic: the cloud call must not leave the VM.
+          apiClientProvider.overrideWithValue(_OfflineApi()),
+        ],
       ));
 
       await tester.enterText(
@@ -99,7 +104,11 @@ void main() {
       final store = InMemoryHistoryStore();
       await tester.pumpWidget(wrap(
         const DashboardScreen(),
-        overrides: [historyStoreProvider.overrideWithValue(store)],
+        overrides: [
+          historyStoreProvider.overrideWithValue(store),
+          // An allowlisted link must never reach the network.
+          apiClientProvider.overrideWithValue(_NeverCalledApi()),
+        ],
       ));
 
       await tester.enterText(
@@ -225,7 +234,9 @@ void main() {
       await controller.scanUrl('javascript:alert(1)');
 
       expect(controller.state, isNotNull);
-      expect(controller.state!.remoteError, isNotNull);
+      expect(controller.state!.inputError, isNotNull);
+      // Nothing was analysed, so it must not be described as a cloud failure.
+      expect(controller.state!.remoteError, isNull);
     });
 
     test('message with no link produces no verdict and no history', () async {
@@ -358,5 +369,20 @@ class _NeverCalledApi extends ApiClient {
     String platform = 'android',
   }) async {
     throw StateError('ApiClient.scanUrl was called but should not have been');
+  }
+}
+
+/// ApiClient stand-in for tests that do expect an escalation attempt. It fails
+/// the way an unreachable backend would — with an [ApiException] — so the
+/// controller degrades to the on-device verdict without touching the network.
+class _OfflineApi extends ApiClient {
+  @override
+  Future<RemoteScanResult> scanUrl(
+    String url, {
+    List<String> urgencyHits = const [],
+    String? clientVerdict,
+    String platform = 'android',
+  }) async {
+    throw const ApiException('offline in tests');
   }
 }

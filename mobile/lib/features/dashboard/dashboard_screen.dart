@@ -11,6 +11,7 @@ import '../../data/models/scan_source.dart';
 import '../../l10n/app_strings.dart';
 import '../../platform/native_bridge.dart';
 import '../qr/qr_scanner_screen.dart';
+import '../scan/scan_outcome.dart';
 import '../scan/scan_result_sheet.dart';
 import 'widgets/shield_status_card.dart';
 
@@ -26,6 +27,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   final _controller = TextEditingController();
   bool _busy = false;
   StreamSubscription<BridgeEvent>? _bridgeSub;
+
+  /// A link that arrived while a scan was already running. Processed as soon as
+  /// the current scan finishes, so a warning is never silently dropped.
+  String? _queuedUrl;
 
   @override
   void initState() {
@@ -51,20 +56,36 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   /// Scan a URL that arrived from outside the paste box (link interception).
   Future<void> _scanUri(String url) async {
-    if (_busy || !mounted) return;
+    if (!mounted) return;
+    if (_busy) {
+      // A second link arrived mid-scan. Queue it rather than dropping it.
+      _queuedUrl = url;
+      return;
+    }
     setState(() => _busy = true);
 
-    await ref
-        .read(scanControllerProvider.notifier)
-        .scanUrl(url, source: ScanSource.share);
-    if (!mounted) return;
-    setState(() => _busy = false);
+    ScanOutcome? outcome;
+    try {
+      await ref
+          .read(scanControllerProvider.notifier)
+          .scanUrl(url, source: ScanSource.share);
+      if (!mounted) return;
+      await ref.read(historyProvider.notifier).refresh();
+      outcome = ref.read(scanControllerProvider);
+    } finally {
+      // Clear the busy flag before the sheet opens, so the dashboard button is
+      // not left showing a spinner underneath it.
+      if (mounted) setState(() => _busy = false);
+    }
 
-    await ref.read(historyProvider.notifier).refresh();
-
-    final outcome = ref.read(scanControllerProvider);
     if (outcome != null && mounted) {
       await showScanResultSheet(context, outcome);
+    }
+
+    final queued = _queuedUrl;
+    _queuedUrl = null;
+    if (queued != null && mounted) {
+      unawaited(_scanUri(queued));
     }
   }
 
@@ -73,15 +94,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     if (text.isEmpty) return;
 
     setState(() => _busy = true);
-    await ref
-        .read(scanControllerProvider.notifier)
-        .scanText(text, source: ScanSource.manual);
-    if (!mounted) return;
-    setState(() => _busy = false);
 
-    await ref.read(historyProvider.notifier).refresh();
+    ScanOutcome? outcome;
+    try {
+      await ref
+          .read(scanControllerProvider.notifier)
+          .scanText(text, source: ScanSource.manual);
+      if (!mounted) return;
+      await ref.read(historyProvider.notifier).refresh();
+      outcome = ref.read(scanControllerProvider);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
 
-    final outcome = ref.read(scanControllerProvider);
     if (outcome != null && mounted) {
       await showScanResultSheet(context, outcome);
     }
@@ -162,7 +187,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               textInputAction: TextInputAction.newline,
               decoration: InputDecoration(
                 suffixIcon: IconButton(
-                  tooltip: strings.checkButton,
+                  tooltip: strings.pasteTooltip,
                   icon: const Icon(Icons.content_paste),
                   onPressed: _pasteFromClipboard,
                 ),

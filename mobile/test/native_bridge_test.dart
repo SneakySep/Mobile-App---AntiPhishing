@@ -98,6 +98,29 @@ void main() {
       expect((await store.recent()).first.source, 'notification');
     });
 
+    test('cloud disabled keeps the notification path offline', () async {
+      final calling = _RecordingApi();
+      final bridge = NativeBridge(
+        engine: const DetectionEngine(),
+        api: calling,
+        history: InMemoryHistoryStore(),
+        cloudEnabled: () => false,
+        bridgeChannel: bridgeChannel,
+        linksChannel: linksChannel,
+      );
+      bridge.initialise();
+
+      // A DANGEROUS link that the engine would normally escalate.
+      final verdict = await callNative(bridge, 'scanNotificationUrls', {
+        'package': 'com.google.android.apps.messaging',
+        'urls': ['https://gcash-verify.xyz/login'],
+      });
+
+      expect(verdict!['verdict'], 'DANGEROUS');
+      // The user turned the cloud check off; nothing may leave the device.
+      expect(calling.wasCalled, isFalse);
+    });
+
     test('an official link returns SAFE', () async {
       final bridge = buildBridge();
       bridge.initialise();
@@ -218,5 +241,22 @@ class _StubApi extends ApiClient {
     String platform = 'android',
   }) async {
     throw const ApiException('offline in tests');
+  }
+}
+
+/// Records whether a cloud escalation was attempted, so a test can assert that
+/// it was not.
+class _RecordingApi extends ApiClient {
+  bool wasCalled = false;
+
+  @override
+  Future<RemoteScanResult> scanUrl(
+    String url, {
+    List<String> urgencyHits = const [],
+    String? clientVerdict,
+    String platform = 'android',
+  }) async {
+    wasCalled = true;
+    throw const ApiException('should not be called');
   }
 }

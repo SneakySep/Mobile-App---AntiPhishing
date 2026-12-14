@@ -1,6 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import 'package:safelink_detection/safelink_detection.dart';
 
 import '../../core/providers.dart';
@@ -110,7 +111,7 @@ class _DayHeader extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(top: 12, bottom: 8),
       child: Text(
-        DateFormat('EEEE, d MMM').format(day),
+        MaterialLocalizations.of(context).formatMediumDate(day),
         style: TextStyle(
           fontSize: 13,
           fontWeight: FontWeight.w700,
@@ -142,7 +143,8 @@ class _HistoryTile extends ConsumerWidget {
       child: Dismissible(
         key: ValueKey(entry.id),
         direction: DismissDirection.endToStart,
-        onDismissed: (_) => ref.read(historyProvider.notifier).remove(entry.id),
+        onDismissed: (_) =>
+            unawaited(ref.read(historyProvider.notifier).remove(entry.id)),
         background: Container(
           alignment: Alignment.centerRight,
           padding: const EdgeInsets.only(right: 20),
@@ -202,8 +204,10 @@ class _HistoryTile extends ConsumerWidget {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  DateFormat('h:mm a')
-                                      .format(entry.scannedAt),
+                                  MaterialLocalizations.of(context)
+                                      .formatTimeOfDay(
+                                    TimeOfDay.fromDateTime(entry.scannedAt),
+                                  ),
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: Theme.of(context)

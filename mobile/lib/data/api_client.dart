@@ -40,7 +40,7 @@ class ApiClient {
     String url, {
     List<String> urgencyHits = const [],
     String? clientVerdict,
-    String platform = 'android',
+    String platform = 'unknown',
   }) async {
     final body = <String, dynamic>{
       'url': url,
@@ -80,37 +80,58 @@ class ApiClient {
     Map<String, dynamic> body,
   ) async {
     final uri = Uri.parse('$_baseUrl$path');
+
+    final http.Response response;
     try {
-      final response = await _client
+      response = await _client
           .post(
             uri,
             headers: const {'content-type': 'application/json'},
             body: jsonEncode(body),
           )
           .timeout(AppConfig.apiTimeout);
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        return jsonDecode(response.body) as Map<String, dynamic>;
-      }
-
-      // Surface the backend's own error message when it gave one.
-      String message = 'Request failed (${response.statusCode}).';
-      try {
-        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-        final error = decoded['error'];
-        if (error is Map && error['message'] is String) {
-          message = error['message'] as String;
-        } else if (decoded['detail'] is String) {
-          message = decoded['detail'] as String;
-        }
-      } on FormatException {
-        // Non-JSON error body: keep the generic message.
-      }
-      throw ApiException(message, statusCode: response.statusCode);
     } on TimeoutException {
       throw const ApiException('The check timed out. Please try again.');
     } on http.ClientException catch (e) {
       throw ApiException('Could not reach SafeLink PH: ${e.message}');
+    }
+
+    // Decode defensively. The backend body is not guaranteed to be a JSON
+    // object: a proxy error page, an empty 204, or a bare array all reach here.
+    // A raw FormatException/TypeError escaping this method would bypass the
+    // callers' `on ApiException` handlers and wedge the UI, so every decoding
+    // failure is normalised into an ApiException below.
+    final decoded = _tryDecode(response.body);
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (decoded is Map<String, dynamic>) return decoded;
+      throw ApiException(
+        'Unexpected response from the server (${response.statusCode}).',
+        statusCode: response.statusCode,
+      );
+    }
+
+    // Surface the backend's own error message when it gave one.
+    String message = 'Request failed (${response.statusCode}).';
+    if (decoded is Map) {
+      final error = decoded['error'];
+      if (error is Map && error['message'] is String) {
+        message = error['message'] as String;
+      } else if (decoded['detail'] is String) {
+        message = decoded['detail'] as String;
+      }
+    }
+    throw ApiException(message, statusCode: response.statusCode);
+  }
+
+  /// Best-effort JSON decode: returns null instead of throwing on an empty or
+  /// non-JSON body.
+  Object? _tryDecode(String body) {
+    if (body.trim().isEmpty) return null;
+    try {
+      return jsonDecode(body);
+    } on FormatException {
+      return null;
     }
   }
 

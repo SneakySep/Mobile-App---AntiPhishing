@@ -23,7 +23,6 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
   );
 
   bool _handled = false;
-  String? _error;
 
   @override
   void dispose() {
@@ -124,7 +123,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
     return switch (error.errorCode) {
       MobileScannerErrorCode.permissionDenied => strings.qrPermission,
       MobileScannerErrorCode.unsupported => strings.qrUnsupported,
-      _ => '${strings.qrError} ${_error ?? ''}'.trim(),
+      _ => strings.qrError,
     };
   }
 }

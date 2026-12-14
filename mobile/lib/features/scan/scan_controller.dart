@@ -15,36 +15,58 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:safelink_detection/safelink_detection.dart';
 
+import '../../core/platform_info.dart';
 import '../../data/api_client.dart';
 import '../../data/history_store.dart';
 import '../../data/models/scan_response.dart';
 import '../../data/models/scan_source.dart';
 import 'scan_outcome.dart';
 
+/// Default cloud gate when no callback is supplied (tests construct the
+/// controller directly). A top-level function is a valid const default.
+bool _alwaysCloudEnabled() => true;
+
 class ScanController extends StateNotifier<ScanOutcome?> {
   ScanController({
     required DetectionEngine engine,
     required ApiClient api,
     required HistoryRepository history,
-    bool cloudEnabled = true,
+    bool Function()? cloudEnabled,
   })  : _engine = engine,
         _api = api,
         _history = history,
-        _cloudEnabled = cloudEnabled,
+        _cloudEnabled = cloudEnabled ?? _alwaysCloudEnabled,
         super(null);
 
   final DetectionEngine _engine;
   final ApiClient _api;
   final HistoryRepository _history;
-  final bool _cloudEnabled;
+
+  /// Read at scan time rather than captured at construction, so toggling the
+  /// setting does not rebuild (and dispose) the controller mid-scan.
+  final bool Function() _cloudEnabled;
+
+  /// Monotonic scan id. A scan that finishes after a newer one started is
+  /// stale and must not clobber the newer result.
+  int _seq = 0;
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  bool _stale(int seq) => _disposed || seq != _seq;
 
   /// Scan a message body. The text is used locally and discarded.
   Future<void> scanText(
     String text, {
     ScanSource source = ScanSource.manual,
   }) async {
+    final seq = ++_seq;
     final local = _engine.scanText(text);
-    await _finish(local, source: source);
+    await _finish(seq, local, source: source);
   }
 
   /// Scan a single URL (from the paste box, a QR code, or a share intent).
@@ -52,10 +74,12 @@ class ScanController extends StateNotifier<ScanOutcome?> {
     String url, {
     ScanSource source = ScanSource.manual,
   }) async {
+    final seq = ++_seq;
     try {
       final local = _engine.scanUrl(url);
-      await _finish(local, source: source);
+      await _finish(seq, local, source: source);
     } on InvalidUrlException catch (e) {
+      if (_stale(seq)) return;
       state = ScanOutcome(
         local: const ScanResult(
           breakdown: ScoreBreakdown(
@@ -69,21 +93,27 @@ class ScanController extends StateNotifier<ScanOutcome?> {
           isTaglish: false,
           elapsedMicros: 0,
         ),
-        remoteError: e.message,
+        inputError: e.message,
       );
     }
   }
 
-  Future<void> _finish(ScanResult local, {required ScanSource source}) async {
+  Future<void> _finish(
+    int seq,
+    ScanResult local, {
+    required ScanSource source,
+  }) async {
+    if (_stale(seq)) return;
     state = ScanOutcome(local: local);
 
     final url = local.primaryUrl;
 
-    if (url == null || !_cloudEnabled || !local.shouldEscalateToCloud) {
+    if (url == null || !_cloudEnabled() || !local.shouldEscalateToCloud) {
       await _record(local, source: source);
       return;
     }
 
+    if (_stale(seq)) return;
     state = ScanOutcome(local: local, isEscalating: true);
 
     try {
@@ -91,10 +121,13 @@ class ScanController extends StateNotifier<ScanOutcome?> {
         url,
         urgencyHits: local.urgencyHits,
         clientVerdict: local.verdict.wire,
+        platform: scanPlatformName(),
       );
+      if (_stale(seq)) return;
       state = ScanOutcome(local: local, remote: remote);
       await _record(local, remote: remote, source: source);
     } on ApiException catch (e) {
+      if (_stale(seq)) return;
       // Degrade to the on-device verdict rather than showing an error page.
       // The user still gets a warning; they just do not get the deep analysis.
       state = ScanOutcome(local: local, remoteError: e.message);

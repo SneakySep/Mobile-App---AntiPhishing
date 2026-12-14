@@ -11,6 +11,7 @@ class ScanOutcome {
     required this.local,
     this.remote,
     this.remoteError,
+    this.inputError,
     this.isEscalating = false,
   });
 
@@ -22,6 +23,11 @@ class ScanOutcome {
 
   /// Set when escalation was attempted and failed. The UI degrades to local.
   final String? remoteError;
+
+  /// Set when the input was not a scannable http(s) URL at all (e.g. the user
+  /// pasted `javascript:…`). Distinct from [remoteError]: nothing was analysed,
+  /// so the UI must not describe it as a cloud failure.
+  final String? inputError;
 
   /// True while the cloud call is in flight.
   final bool isEscalating;

@@ -35,7 +35,8 @@ dependencies:
   sqflite: ^2.3.3
   path: ^1.9.0
 
-  # Icons and formatting. Pinned by flutter_localizations.
+  # Date/number formatting, kept in step with the version the Flutter SDK's
+  # flutter_localizations expects (intl is not auto-pinned).
   intl: ^0.20.3
 
   # Clipboard, share sheet, URL launching.

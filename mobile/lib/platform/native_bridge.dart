@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:safelink_detection/safelink_detection.dart';
 
+import '../core/platform_info.dart';
 import '../core/providers.dart';
 import '../data/api_client.dart';
 import '../data/history_store.dart';
@@ -15,6 +16,9 @@ class BridgeEvent {
 
   final String url;
 }
+
+/// Default cloud gate when the caller does not supply one (tests).
+bool _alwaysCloudEnabled() => true;
 
 /// Whether the Android notification shield is running.
 ///
@@ -56,17 +60,25 @@ class NativeBridge {
     required DetectionEngine engine,
     required ApiClient api,
     required HistoryRepository history,
+    bool Function()? cloudEnabled,
     MethodChannel? bridgeChannel,
     MethodChannel? linksChannel,
   })  : _engine = engine,
         _api = api,
         _history = history,
+        _cloudEnabled = cloudEnabled ?? _alwaysCloudEnabled,
         _bridge = bridgeChannel ?? const MethodChannel('ph.safelink.app/bridge'),
         _links = linksChannel ?? const MethodChannel('ph.safelink.app/links');
 
   final DetectionEngine _engine;
   final ApiClient _api;
   final HistoryRepository _history;
+
+  /// The user's cloud-escalation setting, read at scan time. The notification
+  /// path must honour it too — otherwise turning off "Deep check in the cloud"
+  /// would still send intercepted links to the network.
+  final bool Function() _cloudEnabled;
+
   final MethodChannel _bridge;
   final MethodChannel _links;
 
@@ -98,7 +110,10 @@ class NativeBridge {
         return null;
 
       default:
-        throw MissingPluginException('Unknown method ${call.method}');
+        // Unknown method (e.g. a newer native build talking to an older Dart
+        // handler). Answer with null rather than throwing, so version skew
+        // surfaces as a no-op instead of an error envelope on the native side.
+        return null;
     }
   }
 
@@ -135,12 +150,13 @@ class NativeBridge {
         : 'This link looks unsafe.';
     var reasons = worst.reasons;
 
-    if (worst.shouldEscalateToCloud) {
+    if (worst.shouldEscalateToCloud && _cloudEnabled()) {
       try {
         final remote = await _api.scanUrl(
           url,
           urgencyHits: worst.urgencyHits,
           clientVerdict: worst.verdict.wire,
+          platform: scanPlatformName(),
         );
         // Never downgrade: a failed or softer cloud answer must not silence a
         // warning the on-device engine already earned.
@@ -279,6 +295,7 @@ final nativeBridgeProvider = Provider<NativeBridge>((ref) {
     engine: ref.watch(detectionEngineProvider),
     api: ref.watch(apiClientProvider),
     history: ref.watch(historyStoreProvider),
+    cloudEnabled: () => ref.read(cloudEnabledProvider),
   );
   bridge.initialise();
   ref.onDispose(bridge.dispose);

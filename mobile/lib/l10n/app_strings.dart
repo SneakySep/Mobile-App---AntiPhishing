@@ -44,6 +44,7 @@ class AppStrings {
   String get checkingButton => _t('checkingButton');
   String get scanQrButton => _t('scanQrButton');
   String get nothingToPaste => _t('nothingToPaste');
+  String get pasteTooltip => _t('pasteTooltip');
   String get historyTooltip => _t('historyTooltip');
   String get settingsTooltip => _t('settingsTooltip');
   String get testUrlsTooltip => _t('testUrlsTooltip');
@@ -83,6 +84,8 @@ class AppStrings {
   String get realDestination => _t('realDestination');
   String get linkChecked => _t('linkChecked');
   String get cloudFallback => _t('cloudFallback');
+  String get invalidInput => _t('invalidInput');
+  String get ntcDialFallback => _t('ntcDialFallback');
   String get reportScam => _t('reportScam');
   String get getHelpNtc => _t('getHelpNtc');
   String shortenedFrom(String url) =>
@@ -129,6 +132,7 @@ class AppStrings {
   String get fieldCategory => _t('fieldCategory');
   String get fieldNote => _t('fieldNote');
   String get errorNeedTarget => _t('errorNeedTarget');
+  String get errorInvalidUrl => _t('errorInvalidUrl');
   String get sendReport => _t('sendReport');
   String get sending => _t('sending');
   String get reportSentTitle => _t('reportSentTitle');
@@ -139,6 +143,9 @@ class AppStrings {
   String get categoryInvestment => _t('categoryInvestment');
   String get categoryOther => _t('categoryOther');
   String copied(String value) => isFilipino ? 'Nakopya ang $value' : '$value copied';
+  String dialNumber(String number) => isFilipino
+      ? 'I-dial ang $number mula sa iyong telepono.'
+      : 'Dial $number from your phone.';
 
   // --- qr ---
   String get qrTitle => _t('qrTitle');
@@ -196,6 +203,8 @@ class AppStrings {
         return brand != null ? brandInSubdomain(brand) : _t('sigBrandInPath');
       case 'BRAND_IN_PATH':
         return brand != null ? impersonatesBrand(brand) : _t('sigBrandInPath');
+      case 'LOOKALIKE_DOMAIN':
+        return _t('sigLookalike');
       case 'URGENCY_CONTEXT':
         return _t('sigUrgency');
       case 'URGENCY_TAGLISH':
@@ -264,11 +273,12 @@ const Map<String, String> _en = {
   'checkingButton': 'Checking…',
   'scanQrButton': 'Scan a QR code',
   'nothingToPaste': 'Nothing to paste.',
+  'pasteTooltip': 'Paste from clipboard',
   'historyTooltip': 'History',
   'settingsTooltip': 'Settings',
   'testUrlsTooltip': 'Test URLs',
   'privacyStatement':
-      'Only the link is sent for deep analysis. Your message text never leaves this phone, and neither do your OTPs or sender details.',
+      'For a deep check we send the link, plus any short pressure-language phrases found in the message. Your message text, OTPs and sender details never leave this phone.',
   'appearanceTitle': 'Appearance',
   'themeSystem': 'System',
   'themeLight': 'Light',
@@ -299,6 +309,9 @@ const Map<String, String> _en = {
   'linkChecked': 'Link checked',
   'cloudFallback':
       'Deep check unavailable, so this result comes from your phone only.',
+  'invalidInput':
+      'That does not look like a link we can check. Paste the full message, or a web address starting with http or https.',
+  'ntcDialFallback': 'Dial 1555 from your phone, or forward the message to 7726.',
   'reportScam': 'Report this scam',
   'getHelpNtc': 'Get help from NTC (1555)',
   'historyTitle': 'History',
@@ -314,7 +327,7 @@ const Map<String, String> _en = {
   'protectionSection': 'Protection',
   'cloudToggleTitle': 'Deep check in the cloud',
   'cloudToggleSub':
-      'Sends only the link for domain-age, certificate, and threat intelligence checks. Turn this off to stay fully offline.',
+      'Sends the link, plus short pressure phrases found in the message, for domain-age, certificate, and threat intelligence checks. Turn this off to stay fully offline.',
   'linkShield': 'Link shield',
   'shieldOnSub': 'On — checking links in your notifications',
   'shieldOffSub': 'Off — tap to enable in system settings',
@@ -341,6 +354,7 @@ const Map<String, String> _en = {
   'fieldCategory': 'Type of scam',
   'fieldNote': 'What happened? (optional)',
   'errorNeedTarget': 'Add the link or the sender number.',
+  'errorInvalidUrl': 'Enter a valid web link, or leave the link field blank.',
   'sendReport': 'Send report',
   'sending': 'Sending…',
   'reportSentTitle': 'Report sent',
@@ -374,6 +388,7 @@ const Map<String, String> _en = {
   'sigKeywordPath': 'Credential-harvesting words',
   'sigAllowlisted': 'Verified official domain',
   'sigBrandInPath': 'Mentions a brand name',
+  'sigLookalike': 'Looks like a well-known name',
   'sigUrgency': 'Pressuring language',
   'sigUrgencyTaglish': 'Pressuring language (Taglish)',
   'sigNewDomain': 'Recently registered domain',
@@ -407,11 +422,12 @@ const Map<String, String> _fil = {
   'checkingButton': 'Sinusuri…',
   'scanQrButton': 'I-scan ang QR code',
   'nothingToPaste': 'Walang ma-paste.',
+  'pasteTooltip': 'I-paste mula sa clipboard',
   'historyTooltip': 'Kasaysayan',
   'settingsTooltip': 'Settings',
   'testUrlsTooltip': 'Test URLs',
   'privacyStatement':
-      'Ang link lang ang ipinapadala para sa mas malalim na analysis. Hindi kailanman lumalabas sa phone mo ang mensahe, OTP, o detalye ng sender.',
+      'Para sa mas malalim na check, ipinapadala ang link at ang maiikling pariralang naninindak na makikita sa mensahe. Hindi kailanman lumalabas sa phone mo ang buong mensahe, OTP, o detalye ng sender.',
   'appearanceTitle': 'Itsura',
   'themeSystem': 'Sistema',
   'themeLight': 'Maliwanag',
@@ -442,6 +458,9 @@ const Map<String, String> _fil = {
   'linkChecked': 'Sinuring link',
   'cloudFallback':
       'Hindi available ang mas malalim na check, kaya galing lang sa phone mo ang resultang ito.',
+  'invalidInput':
+      'Mukhang hindi ito link na masusuri namin. I-paste ang buong mensahe, o isang web address na nagsisimula sa http o https.',
+  'ntcDialFallback': 'I-dial ang 1555 mula sa telepono mo, o ipasa ang mensahe sa 7726.',
   'reportScam': 'I-report ang scam na ito',
   'getHelpNtc': 'Humingi ng tulong sa NTC (1555)',
   'historyTitle': 'Kasaysayan',
@@ -457,7 +476,7 @@ const Map<String, String> _fil = {
   'protectionSection': 'Proteksyon',
   'cloudToggleTitle': 'Malalim na check sa cloud',
   'cloudToggleSub':
-      'Ang link lang ang ipinapadala para sa domain-age, certificate, at threat intelligence. I-off ito para manatiling fully offline.',
+      'Ipinapadala ang link, kasama ang maiikling pariralang naninindak sa mensahe, para sa domain-age, certificate, at threat intelligence. I-off ito para manatiling fully offline.',
   'linkShield': 'Link shield',
   'shieldOnSub': 'On — sinusuri ang mga link sa notifications mo',
   'shieldOffSub': 'Off — i-tap para i-enable sa system settings',
@@ -484,6 +503,7 @@ const Map<String, String> _fil = {
   'fieldCategory': 'Uri ng scam',
   'fieldNote': 'Ano ang nangyari? (opsyonal)',
   'errorNeedTarget': 'Ilagay ang link o ang sender number.',
+  'errorInvalidUrl': 'Maglagay ng valid na web link, o iwanang blangko ang link.',
   'sendReport': 'Ipadala ang report',
   'sending': 'Ipinapadala…',
   'reportSentTitle': 'Naipadala ang report',
@@ -518,6 +538,7 @@ const Map<String, String> _fil = {
   'sigKeywordPath': 'May mga salitang pang-harvest ng credentials',
   'sigAllowlisted': 'Beripikadong official domain',
   'sigBrandInPath': 'Binabanggit ang brand sa link',
+  'sigLookalike': 'Mukhang kilalang pangalan',
   'sigUrgency': 'Naninindak na pananalita',
   'sigUrgencyTaglish': 'Naninindak na pananalita (Taglish)',
   'sigNewDomain': 'Bagong rehistrong domain',

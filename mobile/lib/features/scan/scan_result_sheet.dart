@@ -50,7 +50,10 @@ class ScanResultSheet extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
                 children: [
                   _UrlCard(outcome: outcome),
-                  if (outcome.remoteError != null) ...[
+                  if (outcome.inputError != null) ...[
+                    const SizedBox(height: 12),
+                    _InputErrorNote(message: outcome.inputError!),
+                  ] else if (outcome.remoteError != null) ...[
                     const SizedBox(height: 12),
                     _CloudFallbackNote(message: outcome.remoteError!),
                   ],
@@ -125,6 +128,40 @@ class _UrlCard extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _InputErrorNote extends StatelessWidget {
+  const _InputErrorNote({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
+    final neutral = AppTheme.signals(context).neutral;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: neutral.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.link_off, size: 18, color: neutral),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              // The parser message is English and technical; keep it for
+              // developers and show users the plain, localised sentence.
+              kDebugMode ? '${strings.invalidInput} $message' : strings.invalidInput,
+              style: const TextStyle(fontSize: 13, height: 1.4),
+            ),
+          ),
         ],
       ),
     );
@@ -212,16 +249,13 @@ class _Actions extends ConsumerWidget {
   }
 
   Future<void> _openNtc(BuildContext context) async {
+    final strings = AppStrings.of(context);
     final uri = Uri.parse('tel:1555');
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri);
     } else if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Dial 1555 from your phone, or forward the message to 7726.',
-          ),
-        ),
+        SnackBar(content: Text(strings.ntcDialFallback)),
       );
     }
   }

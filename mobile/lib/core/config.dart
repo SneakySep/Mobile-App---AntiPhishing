@@ -6,6 +6,8 @@
 ///   flutter build apk --dart-define=SAFELINK_API_URL=https://api.safelink.ph
 library;
 
+import 'package:flutter/foundation.dart';
+
 abstract final class AppConfig {
   /// Base URL of the SafeLink PH backend.
   ///
@@ -29,8 +31,16 @@ abstract final class AppConfig {
   /// Maximum number of history entries kept on device.
   static const int historyLimit = 200;
 
-  static const String appName = 'SafeLink PH';
-  static const String privacyStatement =
-      'Only the link is sent for deep analysis. Your message text never leaves '
-      'this phone, and neither do your OTPs or sender details.';
+  /// Fails fast at startup if a release build was not given an HTTPS API URL.
+  /// A cleartext default in a shipped build would either be blocked by the
+  /// platform (`usesCleartextTraffic="false"`) or leak the scanned URL on the
+  /// wire, so this is a hard error rather than a warning.
+  static void verify() {
+    if (kReleaseMode && !apiBaseUrl.startsWith('https://')) {
+      throw StateError(
+        'Release builds must set --dart-define=SAFELINK_API_URL=https://…; '
+        'got "$apiBaseUrl".',
+      );
+    }
+  }
 }

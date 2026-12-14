@@ -54,12 +54,30 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
         ('other', s.categoryOther),
       ];
 
+  /// The URL field can also take a bare `gcash.com/login`; we only reject an
+  /// explicit non-http(s) scheme or input with no host.
+  bool _looksLikeScannableUrl(String url) {
+    final normalized = url.contains('://') ? url : 'https://$url';
+    final uri = Uri.tryParse(normalized);
+    if (uri == null) return false;
+    return (uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isNotEmpty;
+  }
+
+  void _clearError() {
+    if (_error != null) setState(() => _error = null);
+  }
+
   Future<void> _submit(AppStrings strings) async {
     final url = _urlController.text.trim();
     final sender = _senderController.text.trim();
 
     if (url.isEmpty && sender.isEmpty) {
       setState(() => _error = strings.errorNeedTarget);
+      return;
+    }
+
+    if (url.isNotEmpty && !_looksLikeScannableUrl(url)) {
+      setState(() => _error = strings.errorInvalidUrl);
       return;
     }
 
@@ -135,6 +153,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
           TextField(
             controller: _urlController,
             keyboardType: TextInputType.url,
+            onChanged: (_) => _clearError(),
             decoration: InputDecoration(
               labelText: strings.fieldUrl,
               hintText: strings.fieldUrlHint,
@@ -143,6 +162,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
           const SizedBox(height: 12),
           TextField(
             controller: _senderController,
+            onChanged: (_) => _clearError(),
             decoration: InputDecoration(
               labelText: strings.fieldSender,
               hintText: strings.fieldSenderHint,
@@ -286,7 +306,7 @@ class _NtcCard extends StatelessWidget {
       await launchUrl(uri);
     } else if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Dial $number from your phone.')),
+        SnackBar(content: Text(strings.dialNumber(number))),
       );
     }
   }

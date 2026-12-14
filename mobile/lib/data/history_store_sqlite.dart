@@ -13,19 +13,23 @@ class SqliteHistoryStore implements HistoryRepository {
   SqliteHistoryStore({Database? database}) : _injected = database;
 
   final Database? _injected;
-  Database? _db;
+
+  /// Cache the *future*, not the resolved database: two concurrent calls that
+  /// both see a null handle must not open two connections.
+  Future<Database>? _dbFuture;
 
   /// Hard cap. An unbounded local log is both a privacy liability and a
   /// performance one.
   static const int maxEntries = 500;
 
-  Future<Database> _open() async {
-    if (_injected != null) return _injected!;
-    final existing = _db;
-    if (existing != null) return existing;
+  Future<Database> _open() {
+    if (_injected != null) return Future.value(_injected);
+    return _dbFuture ??= _openDatabase();
+  }
 
+  Future<Database> _openDatabase() async {
     final dir = await getDatabasesPath();
-    final db = await openDatabase(
+    return openDatabase(
       p.join(dir, 'safelink_history.db'),
       version: 1,
       onCreate: (db, version) async {
@@ -46,8 +50,6 @@ class SqliteHistoryStore implements HistoryRepository {
         );
       },
     );
-    _db = db;
-    return db;
   }
 
   @override
@@ -100,8 +102,10 @@ class SqliteHistoryStore implements HistoryRepository {
 
   @override
   Future<void> close() async {
-    await _db?.close();
-    _db = null;
+    final future = _dbFuture;
+    _dbFuture = null;
+    if (future == null) return;
+    await (await future).close();
   }
 }
 

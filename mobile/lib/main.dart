@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/config.dart';
 import 'core/providers.dart';
 import 'core/theme.dart';
 import 'features/dashboard/dashboard_screen.dart';
@@ -14,6 +15,7 @@ import 'platform/native_bridge.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  AppConfig.verify();
   runApp(const ProviderScope(child: SafeLinkApp()));
 }
 

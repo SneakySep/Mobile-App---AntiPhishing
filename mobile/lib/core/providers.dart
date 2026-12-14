@@ -5,6 +5,8 @@
 /// and without a real SQLite database.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:safelink_detection/safelink_detection.dart';
@@ -27,9 +29,13 @@ final apiClientProvider = Provider<ApiClient>((ref) {
 });
 
 /// Local scan history. Overridden with [InMemoryHistoryStore] in tests.
-final historyStoreProvider = Provider<HistoryRepository>(
-  (ref) => createHistoryStore(),
-);
+final historyStoreProvider = Provider<HistoryRepository>((ref) {
+  final store = createHistoryStore();
+  // The SQLite store holds an open database handle; close it when the provider
+  // is torn down (hot restart, test teardown) instead of leaking it.
+  ref.onDispose(() => unawaited(store.close()));
+  return store;
+});
 
 /// Whether cloud escalation is enabled. Users toggle this in Settings.
 final cloudEnabledProvider = StateProvider<bool>(
@@ -46,7 +52,10 @@ final scanControllerProvider =
     engine: ref.watch(detectionEngineProvider),
     api: ref.watch(apiClientProvider),
     history: ref.watch(historyStoreProvider),
-    cloudEnabled: ref.watch(cloudEnabledProvider),
+    // Read the flag per scan rather than watching it: watching rebuilt (and
+    // disposed) the controller whenever the user toggled the setting, which
+    // could kill an in-flight scan.
+    cloudEnabled: () => ref.read(cloudEnabledProvider),
   );
 });
 
