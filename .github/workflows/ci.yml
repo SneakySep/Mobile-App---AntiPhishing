@@ -56,6 +56,42 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
+  android-build:
+    name: Android (debug build compiles Kotlin)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      # `flutter test` runs on the Dart VM and never touches Kotlin. Without a
+      # real build, a broken MethodChannel or Gradle change ships undetected.
+      - name: Build debug APK
+        run: flutter build apk --debug
+
+  docker-build:
+    name: Backend image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: false
+          load: false
+
   intel-sync:
     name: Brand intel is generated, not hand-edited
     runs-on: ubuntu-latest
