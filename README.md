@@ -128,7 +128,7 @@ is testable without a device, an emulator, or a backend.
 ```bash
 cd mobile/packages/safelink_detection
 dart pub get
-dart test                        # 113 tests
+dart test                        # 118 tests
 dart run tool/parity_check.dart  # cross-engine parity corpus
 ```
 
@@ -152,7 +152,7 @@ on one side and the other suite fails.
 cd mobile
 flutter pub get
 flutter analyze     # 0 errors, 0 warnings
-flutter test        # 28 tests: widget, controller, localization, fixture guard
+flutter test        # 48 tests: widget, controller, settings, merge rules, fixture guard
 ```
 
 The Flutter layer compiles and its tests pass on the Dart VM, with the API

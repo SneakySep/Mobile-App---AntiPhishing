@@ -176,5 +176,16 @@ unresolvable hosts, which told users their dead link was a server-side attack.
   add to the `asyncio.gather` in `scanner.py`.
 - **Promoting reports**: `app/seed/promote.py` groups non-rejected reports by
   registrable domain and promotes any with ≥ N distinct reporters into
-  `scam_domains`, which the scanner reads as a hard block signal. Run it with
-  `make promote` (or `python -m app.seed.promote --min-reporters 3`).
+  `scam_domains`, which the scanner reads as a hard block signal. Run it by
+  hand with `make promote` (or `python -m app.seed.promote --min-reporters 3`).
+  The API also runs it in-process every `PROMOTE_REPORTS_INTERVAL_SECONDS`
+  (default 15 minutes, `0` disables it) via `app/jobs/promote_reports.py`, so
+  reporting takes effect without an operator. The blocklist is checked on every
+  scan and beats the Redis cache: a promoted domain overrides a cached SAFE
+  verdict instead of waiting out the TTL.
+- **Ambiguous authorities are rejected, not scored.** `normalize_url` refuses a
+  URL whose authority contains a backslash, a percent-encoded host, or an
+  invisible character, and refuses when its host disagrees with a browser's
+  reading of the same authority. A URL two parsers disagree about must never be
+  reported as a verified official domain; the Dart engine applies the same rule
+  so the phone and the cloud agree.
