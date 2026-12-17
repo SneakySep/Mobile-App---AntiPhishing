@@ -21,6 +21,7 @@ import '../../data/history_store.dart';
 import '../../data/models/scan_response.dart';
 import '../../data/models/scan_source.dart';
 import 'scan_outcome.dart';
+import 'verdict_merge.dart';
 
 /// Default cloud gate when no callback is supplied (tests construct the
 /// controller directly). A top-level function is a valid const default.
@@ -146,15 +147,12 @@ class ScanController extends StateNotifier<ScanOutcome?> {
     // Record the verdict the user actually saw: the worse of the two engines.
     // Recording the local verdict alone makes history disagree with the sheet
     // whenever the cloud found something the phone could not.
-    final verdict =
-        remote != null && remote.verdict.index > local.verdict.index
-            ? remote.verdict.wire
-            : local.verdict.wire;
+    final verdict = remote == null
+        ? local.verdict.wire
+        : worstVerdict(local.verdict, remote.verdict).wire;
     final score =
-        remote != null && remote.riskScore > local.score
-            ? remote.riskScore
-            : local.score;
-    final reasons = _mergeReasons(remote?.reasons ?? const [], local.reasons);
+        remote == null ? local.score : worstScore(local.score, remote.riskScore);
+    final reasons = mergeReasons(remote?.reasons ?? const [], local.reasons);
 
     try {
       await _history.insert(
@@ -165,27 +163,11 @@ class ScanController extends StateNotifier<ScanOutcome?> {
           reasons: reasons,
           scannedAt: DateTime.now(),
           source: source.wire,
-          domain: _domainOf(url),
+          domain: registrableDomainOf(url),
         ),
       );
     } on Object {
       // History is best-effort; never fail a scan over it.
-    }
-  }
-
-  List<String> _mergeReasons(List<String> first, List<String> second) {
-    final out = <String>[];
-    for (final reason in [...first, ...second]) {
-      if (!out.contains(reason)) out.add(reason);
-    }
-    return out;
-  }
-
-  String _domainOf(String url) {
-    try {
-      return parseUrl(url).registrableDomain;
-    } on InvalidUrlException {
-      return '';
     }
   }
 

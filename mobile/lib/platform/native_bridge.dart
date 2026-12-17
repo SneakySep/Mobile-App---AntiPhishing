@@ -9,6 +9,7 @@ import '../core/providers.dart';
 import '../data/api_client.dart';
 import '../data/history_store.dart';
 import '../data/models/scan_source.dart';
+import '../features/scan/verdict_merge.dart';
 
 /// Something the native layer wants the UI to know about.
 class BridgeEvent {
@@ -160,12 +161,10 @@ class NativeBridge {
         );
         // Never downgrade: a failed or softer cloud answer must not silence a
         // warning the on-device engine already earned.
-        if (remote.verdict.index > verdict.index) {
-          verdict = remote.verdict;
-        }
-        if (remote.riskScore > score) score = remote.riskScore;
+        verdict = worstVerdict(verdict, remote.verdict);
+        score = worstScore(score, remote.riskScore);
         if (remote.reasons.isNotEmpty) reason = remote.reasons.first;
-        reasons = _mergeReasons(remote.reasons, worst.reasons);
+        reasons = mergeReasons(remote.reasons, worst.reasons);
       } on ApiException {
         // Keep the local verdict.
       }
@@ -179,14 +178,6 @@ class NativeBridge {
     );
 
     return {'verdict': verdict.wire, 'reason': reason, 'url': url};
-  }
-
-  List<String> _mergeReasons(List<String> first, List<String> second) {
-    final out = <String>[];
-    for (final reason in [...first, ...second]) {
-      if (!out.contains(reason)) out.add(reason);
-    }
-    return out;
   }
 
   Future<void> _record({
@@ -204,19 +195,11 @@ class NativeBridge {
           reasons: reasons,
           scannedAt: DateTime.now(),
           source: ScanSource.notification.wire,
-          domain: _domainOf(url),
+          domain: registrableDomainOf(url),
         ),
       );
     } on Object {
       // History is best-effort; never fail a scan over it.
-    }
-  }
-
-  String _domainOf(String url) {
-    try {
-      return parseUrl(url).registrableDomain;
-    } on InvalidUrlException {
-      return '';
     }
   }
 

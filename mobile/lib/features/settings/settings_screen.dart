@@ -43,7 +43,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _SectionHeader(strings.protectionSection),
           SwitchListTile(
             value: cloudEnabled,
-            onChanged: (v) => ref.read(cloudEnabledProvider.notifier).state = v,
+            onChanged: (v) =>
+                ref.read(settingsProvider.notifier).setCloudEnabled(v),
             title: Text(strings.cloudToggleTitle),
             subtitle: Text(strings.cloudToggleSub),
             contentPadding: EdgeInsets.zero,
@@ -90,8 +91,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ],
             selected: {themeMode},
-            onSelectionChanged: (selection) =>
-                ref.read(themeModeProvider.notifier).state = selection.first,
+            onSelectionChanged: (selection) => ref
+                .read(settingsProvider.notifier)
+                .setThemeMode(selection.first),
           ),
           const Divider(height: 32),
           _SectionHeader(strings.aboutSection),
