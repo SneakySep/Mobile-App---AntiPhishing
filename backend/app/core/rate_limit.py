@@ -8,6 +8,7 @@ in development (so local work is never blocked by a missing container).
 
 from __future__ import annotations
 
+import ipaddress
 import time
 
 from fastapi import HTTPException, Request, status
@@ -20,14 +21,46 @@ log = get_logger(__name__)
 
 
 def client_ip(request: Request) -> str:
-    """Resolve the caller IP, honouring X-Forwarded-For only when configured."""
-    if settings.trust_proxy_headers:
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-    if request.client is None:
+    """Resolve the caller IP, honouring X-Forwarded-For only when configured.
+
+    Two gates, both required:
+
+    1. `TRUST_PROXY_HEADERS` must be on.
+    2. The *direct peer* must be a configured proxy (`TRUSTED_PROXIES`).
+
+    Without gate 2, any client can send its own `X-Forwarded-For` and the limit
+    becomes advisory: rotate the header, get unlimited scans. The right-most
+    entry is used because the left-most is the value the client controls; each
+    trusted hop appends the address it actually saw.
+    """
+    peer = request.client.host if request.client is not None else None
+
+    if settings.trust_proxy_headers and peer is not None:
+        networks = settings.trusted_proxy_networks
+        if not networks or _in_networks(peer, networks):
+            forwarded = request.headers.get("x-forwarded-for")
+            if forwarded:
+                candidate = forwarded.split(",")[-1].strip()
+                try:
+                    return str(ipaddress.ip_address(candidate))
+                except ValueError:
+                    # A malformed hop must not silently become the identity.
+                    log.warning("malformed_forwarded_for", peer=peer)
+
+    if peer is None:
         return "unknown"
-    return request.client.host
+    return peer
+
+
+def _in_networks(
+    address: str,
+    networks: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
+) -> bool:
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return any(parsed in network for network in networks)
 
 
 async def enforce_rate_limit(

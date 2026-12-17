@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 from functools import lru_cache
 from typing import Literal
 
@@ -39,10 +40,23 @@ class Settings(BaseSettings):
     whois_min_domain_age_days: int = Field(default=30, ge=0)
     max_url_length: int = 2048
 
+    # --- community reports ---
+    # How often to fold confirmed reports into the scanner blocklist. 0 disables
+    # the in-process scheduler (run `python -m app.seed.promote` from cron
+    # instead). Without one of the two, reports are accepted and never actioned.
+    promote_reports_interval_seconds: int = Field(default=900, ge=0)
+    promote_min_reporters: int = Field(default=3, ge=1)
+
     # --- rate limits ---
     rate_limit_scan_per_minute: int = 30
     rate_limit_report_per_hour: int = 10
+    # Trust `X-Forwarded-For` at all. Only meaningful behind a proxy; on its own
+    # this is not enough, see `trusted_proxies` below.
     trust_proxy_headers: bool = False
+    # Peer addresses allowed to supply `X-Forwarded-For`. Accepts exact IPs,
+    # CIDR blocks, or "*" for "any peer" (only safe where nothing can reach the
+    # app except the proxy, e.g. a private Docker network).
+    trusted_proxies: str = "*"
 
     # --- privacy ---
     # Dedicated salt for the reporter IP fingerprint. Never reuse an API key
@@ -84,6 +98,30 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
+
+    @property
+    def trusted_proxy_networks(self) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+        """Parsed `TRUSTED_PROXIES` value.
+
+        An invalid entry is a configuration error, not something to paper over:
+        silently trusting nothing (or everything) would either break rate
+        limiting or remove it, depending on the mistake.
+        """
+        raw = self.trusted_proxies.strip()
+        if not raw or raw == "*":
+            return ()
+        networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+        for item in raw.split(","):
+            candidate = item.strip()
+            if not candidate:
+                continue
+            try:
+                networks.append(ipaddress.ip_network(candidate, strict=False))
+            except ValueError as exc:
+                raise ValueError(
+                    f"TRUSTED_PROXIES contains an invalid entry: {candidate!r}"
+                ) from exc
+        return tuple(networks)
 
 
 @lru_cache

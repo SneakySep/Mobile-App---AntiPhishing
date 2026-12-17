@@ -82,6 +82,54 @@ def _ttl_for(verdict: Verdict) -> int:
     return settings.scan_cache_ttl_malicious_seconds
 
 
+def _community_blocked_signal() -> Signal:
+    return Signal(
+        scoring.SIG_COMMUNITY_BLOCKED, 55,
+        "This domain has been reported as a scam by SafeLink PH users.",
+        scoring.Severity.CRITICAL, "intel",
+    )
+
+
+def _cache_payload(
+    breakdown: ScoreBreakdown,
+    *,
+    final_url: str,
+    final_domain: str,
+    redirect_chain: list[str],
+    deep_analysis: bool,
+    intel_checked: bool,
+    details: dict,
+) -> dict:
+    """Serialise a scan for Redis.
+
+    One function for both the initial write and the blocklist rewrite, so a
+    cached entry can never be read back in a shape the writer does not produce.
+    """
+    return {
+        "score": breakdown.score,
+        "verdict": breakdown.verdict.value,
+        "signals": [
+            {
+                "code": s.code,
+                "weight": s.weight,
+                "reason": s.reason,
+                "severity": s.severity.value,
+                "category": s.category,
+                "brand": s.brand,
+            }
+            for s in breakdown.signals
+        ],
+        "allowlisted_institution": breakdown.allowlisted_institution,
+        "brand_impersonated": breakdown.brand_impersonated,
+        "final_url": final_url,
+        "final_domain": final_domain,
+        "redirect_chain": redirect_chain,
+        "deep_analysis": deep_analysis,
+        "intel_checked": intel_checked,
+        "details": details,
+    }
+
+
 async def _community_blocked(session: AsyncSession, domain: str) -> ScamDomain | None:
     if not domain:
         return None
@@ -144,11 +192,7 @@ async def scan_url(
     # --- community blocklist (cheap, authoritative) ---
     blocked = await _community_blocked(session, parsed.registrable_domain)
     if blocked is not None:
-        signals.append(scoring.Signal(
-            scoring.SIG_COMMUNITY_BLOCKED, 55,
-            "This domain has been reported as a scam by SafeLink PH users.",
-            scoring.Severity.CRITICAL, "intel",
-        ))
+        signals.append(_community_blocked_signal())
 
     local_score = sum(s.weight for s in signals)
     breakdown = scoring.combine(
@@ -173,11 +217,40 @@ async def scan_url(
                 )
                 for item in cached.get("signals", [])
             ]
+
+            # The blocklist is live data and must beat the cache. A URL scanned
+            # before its domain was promoted was cached as SAFE, and serving
+            # that entry kept telling users a known scam was safe for the whole
+            # TTL. Merge the block signal in and rewrite the entry so later hits
+            # are correct without another scan.
+            stale = False
+            if blocked is not None and all(
+                s.code != scoring.SIG_COMMUNITY_BLOCKED for s in cached_signals
+            ):
+                cached_signals.append(_community_blocked_signal())
+                stale = True
+
             cached_breakdown = scoring.combine(
                 cached_signals,
                 allowlisted_institution=cached.get("allowlisted_institution"),
                 brand_impersonated=cached.get("brand_impersonated"),
             )
+
+            if stale:
+                await cache_set_json(
+                    cache_key,
+                    _cache_payload(
+                        cached_breakdown,
+                        final_url=cached.get("final_url", parsed.normalized),
+                        final_domain=cached.get("final_domain", parsed.registrable_domain),
+                        redirect_chain=cached.get("redirect_chain", []),
+                        deep_analysis=cached.get("deep_analysis", False),
+                        intel_checked=cached.get("intel_checked", False),
+                        details=cached.get("details", {}),
+                    ),
+                    _ttl_for(cached_breakdown.verdict),
+                )
+
             return ScanOutcome(
                 parsed=parsed,
                 breakdown=cached_breakdown,
@@ -347,29 +420,15 @@ async def scan_url(
         brand_impersonated=brand,
     )
 
-    payload = {
-        "score": breakdown.score,
-        "verdict": breakdown.verdict.value,
-        "signals": [
-            {
-                "code": s.code,
-                "weight": s.weight,
-                "reason": s.reason,
-                "severity": s.severity.value,
-                "category": s.category,
-                "brand": s.brand,
-            }
-            for s in breakdown.signals
-        ],
-        "allowlisted_institution": breakdown.allowlisted_institution,
-        "brand_impersonated": breakdown.brand_impersonated,
-        "final_url": final_parsed.normalized,
-        "final_domain": final_parsed.registrable_domain,
-        "redirect_chain": redirect_chain,
-        "deep_analysis": deep,
-        "intel_checked": intel_checked,
-        "details": details,
-    }
+    payload = _cache_payload(
+        breakdown,
+        final_url=final_parsed.normalized,
+        final_domain=final_parsed.registrable_domain,
+        redirect_chain=redirect_chain,
+        deep_analysis=deep,
+        intel_checked=intel_checked,
+        details=details,
+    )
     await cache_set_json(cache_key, payload, _ttl_for(breakdown.verdict))
 
     # --- anonymised telemetry ---

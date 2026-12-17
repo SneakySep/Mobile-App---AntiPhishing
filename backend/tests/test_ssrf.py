@@ -140,3 +140,115 @@ class TestRedirectClientIsPinned:
             assert pool._network_backend is backend
         finally:
             await client.aclose()
+
+
+class TestRedirectReadsHeadersOnly:
+    """Expansion must never buffer a landing-page body.
+
+    Regression: `client.get()` reads the whole response, so a hostile site
+    returning gigabytes made one scan allocate that much.
+    """
+
+    @staticmethod
+    def _install(monkeypatch, app):
+        """Route redirect expansion through an in-memory ASGI app."""
+        import httpx
+
+        from app.services import redirects
+
+        transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+
+        def _client(backend):
+            return httpx.AsyncClient(
+                transport=transport,
+                follow_redirects=False,
+                timeout=httpx.Timeout(5.0),
+            )
+
+        async def _resolve(host: str, *, timeout: float = 3.0) -> str:
+            return "203.0.113.10"
+
+        monkeypatch.setattr(redirects, "_client", _client)
+        monkeypatch.setattr(redirects, "resolve_and_validate", _resolve)
+        monkeypatch.setattr(redirects, "validate_hostname", lambda host: None)
+
+    @pytest.mark.asyncio
+    async def test_body_stream_is_never_read(self, monkeypatch):
+        """The request must stream and consume headers only.
+
+        `client.get()` buffers the whole response; `client.stream()` without a
+        `read()` is what keeps a hostile multi-gigabyte page from costing the
+        worker that much memory. Asserted at the client API because the ASGI
+        harness itself drains the body.
+        """
+        import httpx
+
+        from app.services import redirects
+
+        calls: list[str] = []
+
+        class _RecordingClient(httpx.AsyncClient):
+            async def get(self, *args, **kwargs):
+                calls.append("get")
+                return await super().get(*args, **kwargs)
+
+            def stream(self, *args, **kwargs):
+                calls.append("stream")
+                return super().stream(*args, **kwargs)
+
+        async def _app(scope, receive, send):
+            await send({
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [],
+            })
+            await send({"type": "http.response.body", "body": b"x" * 4096})
+
+        transport = httpx.ASGITransport(app=_app, raise_app_exceptions=False)
+
+        def _client(backend):
+            return _RecordingClient(
+                transport=transport,
+                follow_redirects=False,
+                timeout=httpx.Timeout(5.0),
+            )
+
+        async def _resolve(host: str, *, timeout: float = 3.0) -> str:
+            return "203.0.113.10"
+
+        monkeypatch.setattr(redirects, "_client", _client)
+        monkeypatch.setattr(redirects, "resolve_and_validate", _resolve)
+        monkeypatch.setattr(redirects, "validate_hostname", lambda host: None)
+
+        result = await redirects.expand_redirects("https://example.com/")
+        assert calls == ["stream"]
+        assert result.hops[0].status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_redirect_location_is_followed(self, monkeypatch):
+        from app.services import redirects
+
+        seen_paths: list[str] = []
+
+        async def _app(scope, receive, send):
+            seen_paths.append(scope["path"])
+            if scope["path"] == "/start":
+                await send({
+                    "type": "http.response.start",
+                    "status": 302,
+                    "headers": [(b"location", b"/landing")],
+                })
+            else:
+                await send({
+                    "type": "http.response.start",
+                    "status": 200,
+                    "headers": [],
+                })
+            await send({"type": "http.response.body", "body": b""})
+
+        self._install(monkeypatch, _app)
+
+        result = await redirects.expand_redirects("https://example.com/start")
+        assert seen_paths == ["/start", "/landing"]
+        assert result.final_url.endswith("/landing")
+        assert result.reached is True

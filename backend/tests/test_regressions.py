@@ -120,3 +120,142 @@ class TestAllowlistCreditCannotCancelThreat:
         result = scoring.combine(signals, allowlisted_institution="GCash")
         assert result.verdict == scoring.Verdict.SAFE
         assert result.score <= 15
+
+
+class TestBlocklistBeatsCache:
+    """A promoted domain must not keep its pre-promotion cache entry.
+
+    Regression: scanning an unknown URL cached SAFE/22 for 6 hours. Promoting
+    the domain to `scam_domains` in that window still returned the cached SAFE
+    verdict, so the community blocklist silently did nothing.
+    """
+
+    @staticmethod
+    def _cache(monkeypatch):
+        store: dict = {}
+
+        async def _get(key):
+            return store.get(key)
+
+        async def _set(key, value, ttl):
+            store[key] = value
+
+        from app.services import scanner
+
+        monkeypatch.setattr(scanner, "cache_get_json", _get)
+        monkeypatch.setattr(scanner, "cache_set_json", _set)
+        return store
+
+    @pytest.mark.asyncio
+    async def test_promotion_overrides_cached_safe(self, session, monkeypatch):
+        from app.db.models import ScamDomain
+        from app.services import scanner
+
+        self._cache(monkeypatch)
+        url = "https://evil-campaign.xyz/login"
+
+        first = await scanner.scan_url(url, session=session)
+        assert first.breakdown.verdict == scoring.Verdict.SAFE
+
+        session.add(
+            ScamDomain(domain="evil-campaign.xyz", category="phishing", confidence=90)
+        )
+        await session.commit()
+
+        second = await scanner.scan_url(url, session=session)
+        assert second.cache_hit is True
+        assert scoring.SIG_COMMUNITY_BLOCKED in second.breakdown.signal_codes
+        assert second.breakdown.verdict == scoring.Verdict.DANGEROUS
+
+    @pytest.mark.asyncio
+    async def test_cache_entry_is_rewritten_after_promotion(self, session, monkeypatch):
+        """The second hit must not pay for the merge again: the entry is fixed."""
+        from app.db.models import ScamDomain
+        from app.services import scanner
+
+        self._cache(monkeypatch)
+        url = "https://evil-campaign2.xyz/login"
+        await scanner.scan_url(url, session=session)
+
+        session.add(
+            ScamDomain(domain="evil-campaign2.xyz", category="phishing", confidence=90)
+        )
+        await session.commit()
+        await scanner.scan_url(url, session=session)
+
+        blocked = await scanner._community_blocked(session, "evil-campaign2.xyz")
+        assert blocked is not None
+
+        third = await scanner.scan_url(url, session=session)
+        assert scoring.SIG_COMMUNITY_BLOCKED in third.breakdown.signal_codes
+        assert third.breakdown.verdict == scoring.Verdict.DANGEROUS
+
+
+class TestForwardedHeaderIsNotTrustedBlindly:
+    """A client-supplied X-Forwarded-For must not defeat rate limiting.
+
+    Regression: when TRUST_PROXY_HEADERS was on, the *first* (client-controlled)
+    value was used as the identity, so rotating the header gave unlimited scans
+    and unlimited reports, which also defeated reporter dedupe.
+    """
+
+    @staticmethod
+    def _request(peer: str, forwarded: str | None):
+        from starlette.requests import Request
+
+        headers = [(b"host", b"test")]
+        if forwarded is not None:
+            headers.append((b"x-forwarded-for", forwarded.encode()))
+        return Request({"type": "http", "headers": headers, "client": (peer, 1234)})
+
+    def test_header_ignored_when_feature_is_off(self, monkeypatch):
+        from app.core import rate_limit
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "trust_proxy_headers", False)
+        request = self._request("203.0.113.7", "1.2.3.4")
+        assert rate_limit.client_ip(request) == "203.0.113.7"
+
+    def test_header_ignored_when_peer_is_not_a_trusted_proxy(self, monkeypatch):
+        from app.core import rate_limit
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "trust_proxy_headers", True)
+        monkeypatch.setattr(settings, "trusted_proxies", "10.0.0.0/8")
+        request = self._request("203.0.113.7", "1.2.3.4")
+        assert rate_limit.client_ip(request) == "203.0.113.7"
+
+    def test_forwarded_header_used_behind_trusted_proxy(self, monkeypatch):
+        from app.core import rate_limit
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "trust_proxy_headers", True)
+        monkeypatch.setattr(settings, "trusted_proxies", "10.0.0.0/8")
+        request = self._request("10.0.0.5", "1.2.3.4")
+        assert rate_limit.client_ip(request) == "1.2.3.4"
+
+    def test_rightmost_hop_is_used(self, monkeypatch):
+        """The left-most entry is whatever the client typed; the proxy appends."""
+        from app.core import rate_limit
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "trust_proxy_headers", True)
+        monkeypatch.setattr(settings, "trusted_proxies", "*")
+        request = self._request("10.0.0.5", "6.6.6.6, 198.51.100.9")
+        assert rate_limit.client_ip(request) == "198.51.100.9"
+
+    def test_malformed_hop_falls_back_to_peer(self, monkeypatch):
+        from app.core import rate_limit
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "trust_proxy_headers", True)
+        monkeypatch.setattr(settings, "trusted_proxies", "*")
+        request = self._request("10.0.0.5", "not-an-ip")
+        assert rate_limit.client_ip(request) == "10.0.0.5"
+
+    def test_invalid_trusted_proxies_value_is_a_config_error(self, monkeypatch):
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "trusted_proxies", "definitely-not-a-cidr")
+        with pytest.raises(ValueError):
+            _ = settings.trusted_proxy_networks

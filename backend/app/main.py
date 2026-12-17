@@ -15,6 +15,8 @@ from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.redis import close_redis
 from app.db.session import dispose_engine
+from app.jobs.promote_reports import ReportPromotionScheduler
+from app.services.http_client import close_http_client
 
 log = get_logger(__name__)
 
@@ -33,10 +35,23 @@ async def lifespan(app: FastAPI):
             "threat_intel_disabled",
             detail="No Safe Browsing / VirusTotal key: running on heuristics only.",
         )
-    yield
-    await close_redis()
-    await dispose_engine()
-    log.info("shutdown")
+
+    # Community reports only change verdicts once promoted into the blocklist.
+    # Without this, reporting is write-only (see app/jobs/promote_reports.py).
+    scheduler = ReportPromotionScheduler(
+        settings.promote_reports_interval_seconds,
+        settings.promote_min_reporters,
+    )
+    scheduler.start()
+
+    try:
+        yield
+    finally:
+        await scheduler.stop()
+        await close_http_client()
+        await close_redis()
+        await dispose_engine()
+        log.info("shutdown")
 
 
 def create_app() -> FastAPI:

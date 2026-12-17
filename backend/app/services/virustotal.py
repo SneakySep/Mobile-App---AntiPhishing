@@ -8,6 +8,7 @@ import httpx
 
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.services.http_client import get_http_client
 
 log = get_logger(__name__)
 
@@ -59,14 +60,11 @@ async def check_virustotal(url: str) -> VirusTotalResult:
         return VirusTotalResult(checked=False, error="no_api_key")
 
     try:
-        async with httpx.AsyncClient(
-            timeout=settings.threat_intel_timeout_seconds, trust_env=False
-        ) as client:
-            response = await client.get(
-                _ENDPOINT,
-                params={"url": url},
-                headers={"x-apikey": settings.virustotal_api_key},
-            )
+        response = await get_http_client().get(
+            _ENDPOINT,
+            params={"url": url},
+            headers={"x-apikey": settings.virustotal_api_key},
+        )
     except httpx.HTTPError as exc:
         log.warning("virustotal_request_failed", error=str(exc))
         return VirusTotalResult(checked=False, error=type(exc).__name__)

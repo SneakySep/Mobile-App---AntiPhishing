@@ -8,6 +8,7 @@ import httpx
 
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.services.http_client import get_http_client
 
 log = get_logger(__name__)
 
@@ -61,14 +62,11 @@ async def check_safe_browsing(url: str) -> SafeBrowsingResult:
     }
 
     try:
-        async with httpx.AsyncClient(
-            timeout=settings.threat_intel_timeout_seconds, trust_env=False
-        ) as client:
-            response = await client.post(
-                _ENDPOINT,
-                params={"key": settings.safe_browsing_api_key},
-                json=payload,
-            )
+        response = await get_http_client().post(
+            _ENDPOINT,
+            params={"key": settings.safe_browsing_api_key},
+            json=payload,
+        )
     except httpx.HTTPError as exc:
         log.warning("safe_browsing_request_failed", error=str(exc))
         return SafeBrowsingResult(checked=False, error=type(exc).__name__)

@@ -14,7 +14,9 @@ Defences applied on **every hop**, not just the first:
      network table in `app.services.ssrf`.
   4. No connection reuse between hops (`max_keepalive_connections=0`), so a
      validated address cannot be swapped for a poisoned one on a pooled socket.
-  5. Bodies are never downloaded: we stream and close, reading headers only.
+  5. Bodies are never read: the request is a streaming GET and only the status
+     line and headers are consumed, so a hostile page cannot force the worker to
+     buffer a large body.
   6. Hop count and total wall-clock are both capped.
 
 Residual risk: a DNS-rebinding attacker could return a public IP for our lookup
@@ -134,7 +136,13 @@ async def expand_redirects(start_url: str) -> ExpansionResult:
             # Pin this hop's host to the IP we just validated, then request.
             backend.pin(current.host, ip)
             try:
-                response = await client.get(current.normalized)
+                # Streaming GET, and the body is never read: `client.get` would
+                # buffer the entire response in memory, so a hostile landing page
+                # could make one scan cost gigabytes. Leaving the `stream`
+                # context closes the connection after the headers.
+                async with client.stream("GET", current.normalized) as response:
+                    location = response.headers.get("location")
+                    status_code = response.status_code
             except httpx.TimeoutException:
                 hops.append(RedirectHop(url=current.normalized, status_code=None,
                                         error="timeout"))
@@ -144,17 +152,15 @@ async def expand_redirects(start_url: str) -> ExpansionResult:
                                         error=type(exc).__name__))
                 break
 
-            location = response.headers.get("location")
             hops.append(
                 RedirectHop(
                     url=current.normalized,
-                    status_code=response.status_code,
+                    status_code=status_code,
                     location=location,
                 )
             )
-            await response.aclose()
 
-            if response.status_code not in _REDIRECT_CODES or not location:
+            if status_code not in _REDIRECT_CODES or not location:
                 reached = True
                 break
 
