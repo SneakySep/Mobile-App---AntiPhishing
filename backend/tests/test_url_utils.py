@@ -90,7 +90,6 @@ class TestRegistrableDomain:
 class TestStructuralFeatures:
     def test_ip_host_detected(self):
         assert normalize_url("http://192.168.1.1/login").is_ip_host is True
-
     def test_ipv6_host_detected(self):
         assert normalize_url("http://[::1]/login").is_ip_host is True
 
@@ -144,3 +143,72 @@ class TestSafeUnquote:
 
     def test_plain_passthrough(self):
         assert safe_unquote("plain") == "plain"
+
+
+class TestAuthoritySmuggling:
+    """An ambiguous authority must be rejected, never trusted.
+
+    Regression: `https://evil.example\\@gcash.com/login` used to normalise to
+    `https://gcash.com/login` with `allowlisted_institution="GCash"`, so the API
+    told the user a phishing link was the verified official domain. Browsers
+    turn '\\' into '/' and navigate to evil.example.
+    """
+
+    @pytest.mark.parametrize("url", [
+        r"https://evil.example\@gcash.com/login",
+        r"https://gcash.com\evil.xyz/login",
+        "https://gcash.com%2eevil.xyz/login",
+        "https://gcash.com%2F.evil.xyz/login",
+        "https://gcash.com\u200b.evil.xyz/login",
+        "https://gcash.com\u0000.evil.xyz/login",
+    ])
+    def test_ambiguous_or_encoded_hosts_are_rejected(self, url):
+        with pytest.raises(InvalidURLError):
+            normalize_url(url)
+
+    def test_plain_userinfo_still_flagged_not_rejected(self):
+        """Ordinary userinfo is suspicious, not ambiguous: keep scoring it."""
+        parsed = normalize_url("https://gcash.com@evil.xyz/login")
+        assert parsed.has_at_in_authority is True
+        assert parsed.registrable_domain == "evil.xyz"
+
+    def test_allowlist_cannot_be_borrowed(self):
+        """The exact case that produced a SAFE verdict for a phishing link."""
+        from app.services.ph_intel import load_intel
+
+        intel = load_intel()
+        with pytest.raises(InvalidURLError):
+            parsed = normalize_url(r"https://evil.example\@gcash.com/login")
+            assert intel.allowlist_entry(parsed.host) is None
+
+
+class TestIPv6Normalization:
+    def test_ipv6_host_is_kept_bracketed(self):
+        """Unbracketed `http://::1/login` is not a navigable URL."""
+        parsed = normalize_url("http://[::1]/login")
+        assert parsed.is_ip_host is True
+        assert parsed.normalized == "http://[::1]/login"
+
+    def test_ipv6_with_port_keeps_brackets(self):
+        parsed = normalize_url("https://[2001:db8::1]:8443/x")
+        assert parsed.normalized == "https://[2001:db8::1]:8443/x"
+
+
+class TestNumericIPv4:
+    """Browsers resolve these spellings to an address; `ipaddress` does not."""
+
+    @pytest.mark.parametrize("host", [
+        "127.0.0.1",
+        "2130706433",      # decimal
+        "0x7f000001",      # hex
+        "0177.0.0.1",      # octal first octet
+        "127.1",           # abbreviated
+        "0x7f.0.0.1",
+    ])
+    def test_numeric_spellings_are_ip_hosts(self, host):
+        parsed = normalize_url(f"http://{host}/admin")
+        assert parsed.is_ip_host is True
+
+    @pytest.mark.parametrize("host", ["example.com", "999.1.1.1", "0xzz"])
+    def test_ordinary_hosts_are_not_ip_hosts(self, host):
+        assert normalize_url(f"http://{host}/x").is_ip_host is False

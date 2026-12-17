@@ -113,6 +113,29 @@ void main() {
       expect(() => parseUrl('https://gcash.com/${'a' * 3000}'),
           throwsA(isA<InvalidUrlException>()));
     });
+
+    // Regression: the backend used to turn `https://evil.example\@gcash.com`
+    // into a trusted `gcash.com` URL. Both engines must now refuse it, or the
+    // phone and the cloud disagree about the most dangerous URL class.
+    test('rejects backslash in authority', () {
+      expect(() => parseUrl(r'https://evil.example\@gcash.com/login'),
+          throwsA(isA<InvalidUrlException>()));
+      expect(() => parseUrl(r'https://gcash.com\evil.xyz/login'),
+          throwsA(isA<InvalidUrlException>()));
+    });
+
+    test('rejects percent-encoded host chars', () {
+      expect(() => parseUrl('https://gcash.com%2eevil.xyz/login'),
+          throwsA(isA<InvalidUrlException>()));
+      expect(() => parseUrl('https://gcash.com%2F.evil.xyz/login'),
+          throwsA(isA<InvalidUrlException>()));
+    });
+
+    test('plain userinfo stays analyzable', () {
+      final p = parseUrl('https://gcash.com@evil.xyz/login');
+      expect(p.hasAtInAuthority, isTrue);
+      expect(p.registrableDomain, 'evil.xyz');
+    });
   });
 
   group('parseUrl — structural features', () {
@@ -122,6 +145,25 @@ void main() {
 
     test('detects ipv6 host', () {
       expect(parseUrl('http://[::1]/login').isIpHost, isTrue);
+    });
+
+    // Browsers resolve these to an address; a naive dotted-quad check does not,
+    // which let them skip the IP-literal signal entirely.
+    test('detects non-dotted numeric ipv4 spellings', () {
+      for (final host in [
+        '2130706433',
+        '0x7f000001',
+        '0177.0.0.1',
+        '127.1',
+      ]) {
+        expect(parseUrl('http://$host/admin').isIpHost, isTrue,
+            reason: '$host must be treated as an IP literal');
+      }
+    });
+
+    test('ordinary hosts are not ip literals', () {
+      expect(parseUrl('http://example.com/x').isIpHost, isFalse);
+      expect(parseUrl('http://999.1.1.1/x').isIpHost, isFalse);
     });
 
     test('detects punycode', () {

@@ -67,6 +67,21 @@ class TestScanEndpoint:
         assert body["ntc_hotline"] == "1555"
         assert "ntc.gov.ph" in body["ntc_report_url"]
 
+    async def test_rejects_allowlist_borrowing_url(self, client: AsyncClient):
+        """A phishing URL must never come back as a verified official domain.
+
+        Regression: `https://evil.example\\@gcash.com/login` normalised to
+        `https://gcash.com/login` and returned
+        `allowlisted_institution="GCash"` with verdict SAFE, while a browser
+        navigates to evil.example.
+        """
+        response = await client.post(
+            "/api/v1/scan",
+            json={"url": "https://evil.example\\@gcash.com/login"},
+        )
+        assert response.status_code == 422
+        assert "allowlisted_institution" not in response.json()
+
 
 @pytest.mark.asyncio
 class TestReportEndpoint:

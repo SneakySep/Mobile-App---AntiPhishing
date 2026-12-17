@@ -57,6 +57,8 @@ const Set<String> _allowedSchemes = {'http', 'https'};
 
 final RegExp _ipv4Re = RegExp(r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$');
 final RegExp _hostLabelRe = RegExp(r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?$');
+/// A whole hostname: DNS labels, or a bracketed/unbracketed IP literal.
+final RegExp _hostRe = RegExp(r'^\[?[a-z0-9_.:-]+\]?$');
 
 /// Shannon entropy in bits per character.
 double shannonEntropy(String value) {
@@ -74,6 +76,44 @@ double shannonEntropy(String value) {
   return entropy;
 }
 
+/// Parse the non-dotted IPv4 spellings browsers accept (WHATWG URL §4.4).
+///
+/// `2130706433`, `0x7f000001`, `0177.0.0.1` and `127.1` all navigate to
+/// `127.0.0.1` in a browser. Treating them as domain names let them skip the
+/// IP-literal signal, so the phone and the cloud must agree they are addresses.
+int? _numericIpv4(String host) {
+  final candidate = host.replaceAll('[', '').replaceAll(']', '').toLowerCase();
+  if (candidate.isEmpty || !RegExp(r'^[0-9a-fx.]+$').hasMatch(candidate)) {
+    return null;
+  }
+  final parts = candidate.split('.');
+  if (parts.length > 4) return null;
+
+  final numbers = <int>[];
+  for (final part in parts) {
+    if (part.isEmpty) return null;
+    final int? value;
+    if (part.startsWith('0x')) {
+      value = int.tryParse(part.substring(2).isEmpty ? '0' : part.substring(2), radix: 16);
+    } else if (part.length > 1 && part.startsWith('0')) {
+      value = int.tryParse(part.substring(1), radix: 8);
+    } else {
+      value = int.tryParse(part);
+    }
+    if (value == null) return null;
+    numbers.add(value);
+  }
+
+  if (numbers.length == 1) return numbers.first >= 0xFFFFFFFF ? null : numbers.first;
+
+  var total = numbers.last;
+  for (var i = 0; i < numbers.length - 1; i++) {
+    if (numbers[i] > 255) return null;
+    total += numbers[i] << (8 * (3 - i));
+  }
+  return total > 0xFFFFFFFF ? null : total;
+}
+
 /// True when [host] is a bare IPv4 or IPv6 literal.
 bool isIpLiteral(String host) {
   final candidate = host.replaceAll('[', '').replaceAll(']', '');
@@ -86,7 +126,8 @@ bool isIpLiteral(String host) {
       RegExp(r'^[0-9a-fA-F:.]+$').hasMatch(candidate)) {
     return true;
   }
-  return false;
+  // Non-dotted IPv4 spellings that a browser resolves to an address.
+  return _numericIpv4(candidate) != null;
 }
 
 /// Split a host into its registrable domain and everything above it.
@@ -183,6 +224,27 @@ ParsedUrl parseUrl(String raw) {
   final authority = _rawAuthority(candidate);
   final hasAtInAuthority = authority.contains('@');
 
+  // Reject parameter smuggling. Browsers rewrite '\' to '/' before parsing
+  // (WHATWG URL), so `https://evil.example\@gcash.com/login` navigates to
+  // evil.example while a naive parser reports gcash.com. The backend refuses
+  // these; if the phone did not, the two engines would disagree about the
+  // single most dangerous class of URL.
+  if (authority.contains('\\')) {
+    throw const InvalidUrlException('URL authority contains a backslash.');
+  }
+  final authorityHost = _authorityHost(authority);
+  if (authorityHost.contains('%')) {
+    throw const InvalidUrlException('Hostname contains percent-encoded characters.');
+  }
+  if (!_hostRe.hasMatch(authorityHost)) {
+    throw const InvalidUrlException('Hostname contains invalid characters.');
+  }
+  // A disagreement between the two views of the authority means the URL means
+  // different things to different parsers: refuse to guess.
+  if (authorityHost != host) {
+    throw const InvalidUrlException('URL authority is ambiguous and was rejected.');
+  }
+
   final split = splitHost(host);
   final isIp = isIpLiteral(host);
   final isPunycode = host.contains('xn--');
@@ -240,8 +302,40 @@ String _rawAuthority(String url) {
   final schemeEnd = url.indexOf('://');
   if (schemeEnd < 0) return '';
   final rest = url.substring(schemeEnd + 3);
+  // Backslash is NOT a terminator: browsers treat it as '/', so stopping here
+  // would hide it from the smuggling check below.
   final end = rest.indexOf(RegExp(r'[/?#]'));
   return end < 0 ? rest : rest.substring(0, end);
+}
+
+/// The host a browser would derive from a raw authority.
+///
+/// Browsers normalise '\' to '/' before parsing, then take the text after the
+/// last '@'. Kept deliberately simple and independent of `Uri` so the
+/// comparison in [parseUrl] catches parser disagreements rather than agreeing
+/// with itself.
+String _authorityHost(String authority) {
+  final normalised = authority.replaceAll('\\', '/');
+  final afterUserinfo = normalised.contains('@')
+      ? normalised.substring(normalised.lastIndexOf('@') + 1)
+      : normalised;
+  if (afterUserinfo.startsWith('[')) {
+    // IPv6 literal: Uri reports the host unbracketed (`::1`), so unbracket for
+    // the comparison. Keep the brackets out of `_hostRe`'s optional group.
+    return afterUserinfo
+        .split(']')
+        .first
+        .replaceFirst('[', '')
+        .toLowerCase();
+  }
+  final host = afterUserinfo.contains(':')
+      ? afterUserinfo.substring(0, afterUserinfo.indexOf(':'))
+      : afterUserinfo;
+  var lowered = host.toLowerCase();
+  while (lowered.endsWith('.')) {
+    lowered = lowered.substring(0, lowered.length - 1);
+  }
+  return lowered;
 }
 
 String _cleanQuery(String query) {
